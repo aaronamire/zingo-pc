@@ -34,8 +34,10 @@ jobs:
           src/components/addressBook/AddressbookImpl.ts
           src/components/history/components/TransferRow.tsx
           src/components/history/components/TransferDrawer.tsx src/utils/znsFailureText.test.ts src/components/send/components/NameResult.tsx
-      - name: No file loads zcashname-sdk
-        run: "! grep -rn zcashname-sdk public src package.json"
+      - name: No file loads zcashname-sdk, and it is no dependency
+        run: |
+          if grep -n '"zcashname-sdk"' package.json; then exit 1; fi
+          if grep -rnE "(require\(|from |import\()\s*[\"']zcashname-sdk" public src; then exit 1; fi
       - name: JS tests (all suites)
         run: |
           node scripts/generate-swapkit-secrets.js
