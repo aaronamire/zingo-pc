@@ -60,6 +60,82 @@ describe("AddressbookImpl.resolveStoredZnsAliases", () => {
   });
 });
 
+/**
+ * Names load over the Nym mixnet, which is not ready at startup, so the
+ * migration asks again while names are unavailable, and stops once every name
+ * has a final answer.
+ */
+describe("AddressbookImpl.resolveStoredZnsAliasesWhenNamesLoad", () => {
+  const noWait = jest.fn(async () => {});
+  beforeEach(() => noWait.mockClear());
+
+  it("asks again while the mixnet is not ready, then applies what resolved", async () => {
+    let calls = 0;
+    const resolve = jest.fn(async (alias: string) => {
+      calls += 1;
+      if (calls <= 2) return { ok: false as const, reason: "mixnet-not-ready" as const };
+      return alias.startsWith("pepe")
+        ? { ok: true as const, address: "u1pepe" }
+        : { ok: false as const, reason: "not-found" as const };
+    });
+    const apply = jest.fn();
+    await AddressbookImpl.resolveStoredZnsAliasesWhenNamesLoad(
+      [contact("a", "pepe.zec"), contact("b", "ghost.zec")],
+      apply,
+      resolve,
+      1000,
+      10,
+      30_000,
+      noWait,
+    );
+    // Try 1: both unavailable. Try 2: pepe found, ghost not found: both final.
+    expect(resolve).toHaveBeenCalledTimes(4);
+    expect(noWait).toHaveBeenCalledTimes(1);
+    expect(noWait).toHaveBeenCalledWith(30_000);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect([...apply.mock.calls[0][0]]).toEqual([[`${MAIN}:pepe`, "u1pepe"]]);
+  });
+
+  it("gives up after the last try when names never load, applying nothing", async () => {
+    const resolve = jest.fn(async () => ({ ok: false as const, reason: "network" as const }));
+    const apply = jest.fn();
+    await AddressbookImpl.resolveStoredZnsAliasesWhenNamesLoad(
+      [contact("a", "pepe.zec")],
+      apply,
+      resolve,
+      1000,
+      3,
+      30_000,
+      noWait,
+    );
+    expect(resolve).toHaveBeenCalledTimes(3);
+    expect(noWait).toHaveBeenCalledTimes(2);
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("does not ask again for a name that is not found in a loaded list", async () => {
+    const resolve = jest.fn(async () => ({ ok: false as const, reason: "not-found" as const }));
+    const apply = jest.fn();
+    await AddressbookImpl.resolveStoredZnsAliasesWhenNamesLoad(
+      [contact("a", "ghost.zec")],
+      apply,
+      resolve,
+      1000,
+      10,
+      30_000,
+      noWait,
+    );
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(noWait).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing and waits for nothing when no contact is an alias", async () => {
+    const resolve = jest.fn();
+    await AddressbookImpl.resolveStoredZnsAliasesWhenNamesLoad([contact("d", "u1plain")], jest.fn(), resolve);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+});
+
 describe("AddressbookImpl.migrateZnsAliases", () => {
   it("stores the address and moves the alias to the end of the label", () => {
     const { migrated, changed } = AddressbookImpl.migrateZnsAliases(
