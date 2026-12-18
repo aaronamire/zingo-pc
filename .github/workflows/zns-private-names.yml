@@ -38,10 +38,13 @@ jobs:
         run: |
           if grep -n '"zcashname-sdk"' package.json; then exit 1; fi
           if grep -rnE "(require\(|from |import\()\s*[\"']zcashname-sdk" public src; then exit 1; fi
-      - name: JS tests (all suites)
+      # Every suite but uris.test.js, which loads the compiled native addon.
+      # This job does not build it; upstream's ci.yml (also run on this branch,
+      # through the fork's own PR #1) builds it and runs that suite too.
+      - name: JS tests (all suites but the one needing the native addon)
         run: |
           node scripts/generate-swapkit-secrets.js
-          CI=true node scripts/test.js --watchAll=false
+          CI=true node scripts/test.js --watchAll=false --testPathIgnorePatterns src/utils/uris.test.js
 
   native:
     runs-on: ubuntu-24.04
