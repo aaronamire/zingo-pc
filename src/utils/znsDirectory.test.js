@@ -250,8 +250,7 @@ describe("one download at a time, chains kept apart", () => {
   test("mainnet and testnet use their own endpoints and never mix", async () => {
     const { dir, calls } = setup({
       replies: [
-        (url) =>
-          url.includes("testnet") ? reply([rec("alice", U_A)]) : reply([rec("bob", "u1mainnetaddress")]),
+        (url) => (url.includes("testnet") ? reply([rec("alice", U_A)]) : reply([rec("bob", "u1mainnetaddress")])),
       ],
     });
     await dir.refresh("test");
@@ -275,6 +274,30 @@ describe("one download at a time, chains kept apart", () => {
     await dir.refresh("main");
     expect(calls.map((c) => c.url)).toEqual(ZNS_NETWORKS.main.endpoints);
     expect(dir.resolve("main", "bob").ok).toBe(true);
+  });
+
+  test("a slow first endpoint leaves the second one its share of the time", async () => {
+    const clock = { t: 1_000_000 };
+    const timesOut = () => {
+      clock.t += 15_000;
+      throw new Error("timed out");
+    };
+    const { dir, calls } = setup({ clock, replies: [timesOut, reply([rec("bob", "u1real")])] });
+    await dir.refresh("main", { timeoutMs: 30_000 });
+    expect(calls.map((c) => c.timeoutMs)).toEqual([15_000, 15_000]);
+    expect(dir.resolve("main", "bob").ok).toBe(true);
+  });
+
+  test("time a fast failure did not use passes on to the next endpoint", async () => {
+    const { dir, calls } = setup({ replies: [new Error("refused at once"), reply([rec("bob", "u1real")])] });
+    await dir.refresh("main", { timeoutMs: 30_000 });
+    expect(calls.map((c) => c.timeoutMs)).toEqual([15_000, 30_000]);
+  });
+
+  test("a single endpoint gets the whole time", async () => {
+    const { dir, calls } = setup({ replies: [reply([rec("alice", U_A)])] });
+    await dir.refresh("test", { timeoutMs: 30_000 });
+    expect(calls.map((c) => c.timeoutMs)).toEqual([30_000]);
   });
 
   test("a mixnet refusal is not retried on the second endpoint", async () => {

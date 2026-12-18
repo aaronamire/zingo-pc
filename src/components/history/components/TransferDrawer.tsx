@@ -47,7 +47,15 @@ type TransferDrawerProps = {
 };
 
 /** A transfer's detail, beside the list it was opened from. */
-const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, move, onClose, contactOf, znsNamesOf }) => {
+const TransferDrawer: React.FC<TransferDrawerProps> = ({
+  item,
+  index,
+  length,
+  move,
+  onClose,
+  contactOf,
+  znsNamesOf,
+}) => {
   const { t, language } = useI18n();
   const { hide } = useDiscreet();
   const navigate = useNavigate();

@@ -226,10 +226,13 @@ function createZnsDirectory({ post, now = Date.now, networks = ZNS_NETWORKS, onC
     const net = networks[chain];
     const deadline = now() + timeoutMs;
     let lastError = null;
-    for (const url of net.endpoints) {
+    for (const [i, url] of net.endpoints.entries()) {
       if (now() >= deadline) break;
+      // Each endpoint left gets an equal share of the time left, so a slow
+      // first endpoint cannot use it all and leave the next one untried.
+      const share = (deadline - now()) / (net.endpoints.length - i);
       try {
-        const { records, bytes } = await downloadFrom(url, deadline);
+        const { records, bytes } = await downloadFrom(url, now() + share);
         return { ...buildIndex(records, net.prefix), bytes, url };
       } catch (e) {
         lastError = e;
@@ -312,7 +315,12 @@ function createZnsDirectory({ post, now = Date.now, networks = ZNS_NETWORKS, onC
   /** Refreshes if needed, then resolves. The only async question. */
   async function lookup(chain, name, { maxAgeMs = TYPING_MAX_AGE_MS, timeoutMs = DOWNLOAD_TIMEOUT_MS } = {}) {
     const first = resolve(chain, name, { maxAgeMs });
-    if (first.ok || first.reason === "not-found" || first.reason === "invalid-name" || first.reason === "unsupported-chain") {
+    if (
+      first.ok ||
+      first.reason === "not-found" ||
+      first.reason === "invalid-name" ||
+      first.reason === "unsupported-chain"
+    ) {
       return first;
     }
     await refresh(chain, { maxAgeMs, timeoutMs });

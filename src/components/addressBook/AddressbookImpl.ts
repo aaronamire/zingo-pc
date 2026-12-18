@@ -237,7 +237,9 @@ export default class AddressbookImpl {
   }
 
   /** The ZNS aliases still stored as contact addresses, one per network and name. */
-  static storedZnsAliases(entries: AddressBookEntryClass[]): Map<string, { alias: string; chain: ServerChainNameEnum }> {
+  static storedZnsAliases(
+    entries: AddressBookEntryClass[],
+  ): Map<string, { alias: string; chain: ServerChainNameEnum }> {
     const pending = new Map<string, { alias: string; chain: ServerChainNameEnum }>();
     for (const entry of entries) {
       if (!entry.chain || (entry.swapChain ?? ZEC_SWAP_CHAIN) !== ZEC_SWAP_CHAIN || !isZnsAlias(entry.address)) {

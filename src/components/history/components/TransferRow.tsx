@@ -111,7 +111,15 @@ type TransferRowProps = {
 };
 
 /** A transfer in the Dashboard's list and in History, swaps included. */
-const TransferRow = ({ item, contact, znsLabel, onOpen, active = false, swapAsset, fresh = false }: TransferRowProps) => {
+const TransferRow = ({
+  item,
+  contact,
+  znsLabel,
+  onOpen,
+  active = false,
+  swapAsset,
+  fresh = false,
+}: TransferRowProps) => {
   const { t, language } = useI18n();
   const { hide } = useDiscreet();
   const { info, fiat } = useContext(ContextApp);
