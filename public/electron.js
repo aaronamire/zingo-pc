@@ -951,6 +951,10 @@ const ZNS_REFRESH_JITTER_MS = 90 * 1000;
 // Timing of recent downloads, for the evidence and the doctor. No names in it.
 const znsStats = [];
 const ZNS_STATS_KEPT = 50;
+function noteZnsDownload(entry) {
+  znsStats.push(entry);
+  if (znsStats.length > ZNS_STATS_KEPT) znsStats.shift();
+}
 
 const refusal = (reason, message) => Object.assign(new Error(message), { reason });
 
@@ -966,16 +970,17 @@ async function mixnetPost(url, body, timeoutMs) {
   }
   if (mixnetStatusSnapshot().mode !== "ready") throw refusal("mixnet-not-ready", "the mixnet is not ready");
   let raw;
+  const started = Date.now();
   try {
     raw = await requireNative("mixnet_post_json").mixnet_post_json(url, body, timeoutMs);
   } catch (e) {
     const message = e && e.message ? e.message : String(e);
+    noteZnsDownload({ at: Date.now(), ms: Date.now() - started, ok: false });
     // zingolib refuses on its own when its route is not ready.
     throw refusal(/not ready|not enabled|mixnet mode/i.test(message) ? "mixnet-not-ready" : "network", message);
   }
   const reply = JSON.parse(raw);
-  znsStats.push({ at: Date.now(), ms: reply.rtt_ms, bytes: reply.body.length, status: reply.status });
-  if (znsStats.length > ZNS_STATS_KEPT) znsStats.shift();
+  noteZnsDownload({ at: Date.now(), ms: reply.rtt_ms, ok: true, bytes: reply.body.length, status: reply.status });
   return { status: reply.status, body: reply.body };
 }
 
@@ -989,11 +994,23 @@ const znsDirectory = createZnsDirectory({
 });
 
 let znsNextRefreshAt = 0;
+// After a failed download the next try waits this long, doubling each time up
+// to the normal refresh cycle, so a mixnet that carries nothing is not asked
+// again on every 5 s status poll.
+const ZNS_RETRY_FIRST_MS = 15_000;
+let znsRetryMs = ZNS_RETRY_FIRST_MS;
 function warmZns(chain) {
   if (!ZNS_NETWORKS[chain] || mixnetStatusSnapshot().mode !== "ready") return;
-  if (Date.now() < znsNextRefreshAt && znsDirectory.state(chain).fetchedAt) return;
+  if (Date.now() < znsNextRefreshAt) return;
   znsNextRefreshAt = Date.now() + ZNS_REFRESH_BASE_MS + Math.floor(Math.random() * ZNS_REFRESH_JITTER_MS);
-  znsDirectory.refresh(chain, { timeoutMs: ZNS_DOWNLOAD_TIMEOUT_MS });
+  znsDirectory.refresh(chain, { timeoutMs: ZNS_DOWNLOAD_TIMEOUT_MS }).then((state) => {
+    if (state.phase === "ready") {
+      znsRetryMs = ZNS_RETRY_FIRST_MS;
+      return;
+    }
+    znsNextRefreshAt = Date.now() + znsRetryMs;
+    znsRetryMs = Math.min(znsRetryMs * 2, ZNS_REFRESH_BASE_MS);
+  });
 }
 
 ipcMain.handle("zns:resolve", async (_e, name, chain, opts) => {
@@ -1004,7 +1021,7 @@ ipcMain.handle("zns:resolve", async (_e, name, chain, opts) => {
   });
 });
 ipcMain.handle("zns:reverse", (_e, chain, addresses) => znsDirectory.reverse(chain, addresses));
-ipcMain.handle("zns:state", (_e, chain) => ({ ...znsDirectory.state(chain), recent: znsStats.slice(-10) }));
+ipcMain.handle("zns:state", (_e, chain) => ({ ...znsDirectory.state(chain), recent: znsStats.slice() }));
 ipcMain.handle("zns:warm", (_e, chain) => warmZns(chain));
 
 ipcMain.handle("loadSettings", async () => {
@@ -2234,6 +2251,7 @@ ipcMain.handle("mixnet:disable", async () => {
   // Names are unavailable while the mixnet is off, and say so.
   znsDirectory.clear();
   znsNextRefreshAt = 0;
+  znsRetryMs = ZNS_RETRY_FIRST_MS;
   cancelMixnetReconnect();
   killProxy();
   try {
