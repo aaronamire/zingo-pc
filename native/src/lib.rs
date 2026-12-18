@@ -151,6 +151,7 @@ fn main(mut cx: ModuleContext) -> NeonResult<()> {
     cx.export_function("get_total_spends_to_address", get_total_spends_to_address)?;
     cx.export_function("zec_price_over_mixnet", zec_price_over_mixnet)?;
     cx.export_function("mixnet_fetch", mixnet_fetch)?;
+    cx.export_function("mixnet_post_json", mixnet_post_json)?;
     cx.export_function("mixnet_status", mixnet_status)?;
     cx.export_function("detach_mixnet", detach_mixnet)?;
     cx.export_function("mixnet_doctor_snapshot", mixnet_doctor_snapshot)?;
@@ -2586,13 +2587,56 @@ fn mixnet_fetch(mut cx: FunctionContext) -> JsResult<JsPromise> {
                     .map_err(|e| ZingolibError::Read(cause_chain(&e)))
             })
         })?;
-        Ok(object! {
-            "status" => fetch.status,
-            "body" => fetch.body,
-            "via_socks5" => fetch.via_socks5,
-            "rtt_ms" => u64::try_from(fetch.round_trip.as_millis()).unwrap_or(u64::MAX),
-        }
-        .pretty(2))
+        Ok(mixnet_fetch_json(fetch))
+    })
+}
+
+fn mixnet_fetch_json(fetch: zingolib::mixnet::fetch::MixnetFetch) -> String {
+    object! {
+        "status" => fetch.status,
+        "body" => fetch.body,
+        "via_socks5" => fetch.via_socks5,
+        "rtt_ms" => u64::try_from(fetch.round_trip.as_millis()).unwrap_or(u64::MAX),
+    }
+    .pretty(2)
+}
+
+// The largest reply a POST may bring back. The ZNS name list is the only
+// caller, and this is the ZNS server's own response limit.
+const MIXNET_POST_BODY_LIMIT: usize = zingolib::mixnet::fetch::POST_BODY_LIMIT_MAX;
+
+/// POSTs a JSON body to `url` over the mixnet and answers like `mixnet_fetch`.
+///
+/// Unlike `mixnet_fetch`, the wallet lock is held only long enough to take an
+/// owned route. The request itself, which can take tens of seconds over Nym,
+/// runs with no lock held, so sends, syncs and reconnects never queue behind
+/// it. Exported for the Electron main process only: it is deliberately not in
+/// the preload allowlist, so the renderer cannot POST anywhere.
+fn mixnet_post_json(mut cx: FunctionContext) -> JsResult<JsPromise> {
+    let url = cx.argument::<JsString>(0)?.value(&mut cx);
+    let body = cx.argument::<JsString>(1)?.value(&mut cx);
+    let timeout_ms = cx.argument::<JsNumber>(2)?.value(&mut cx) as u64;
+    spawn_promise(&mut cx, move || -> Result<String, ZingolibError> {
+        let uri = url
+            .parse::<http::Uri>()
+            .map_err(|e| ZingolibError::Read(format!("url: {e}")))?;
+        let poster = with_initialized_lightclient_read(|lightclient| {
+            lightclient
+                .mixnet_poster()
+                .map_err(|e| ZingolibError::Read(cause_chain(&e)))
+        })?;
+        // The poster is moved in and consumed here, so a panic leaves no
+        // half-updated state behind for anyone to observe.
+        let fetch = with_panic_guard(std::panic::AssertUnwindSafe(move || {
+            RT.block_on(poster.post_json(
+                uri,
+                &body,
+                std::time::Duration::from_millis(timeout_ms),
+                MIXNET_POST_BODY_LIMIT,
+            ))
+            .map_err(|e| ZingolibError::Read(cause_chain(&e)))
+        }))?;
+        Ok(mixnet_fetch_json(fetch))
     })
 }
 

@@ -1758,7 +1758,14 @@ export default class RPC {
   // fail-closed unknown view rather than leaving a stale one.
   async getMixnetView(): Promise<void> {
     try {
-      this.fnSetMixnetView(deriveMixnetView(await RPC.getMixnetStatus()));
+      const status = await RPC.getMixnetStatus();
+      this.fnSetMixnetView(deriveMixnetView(status));
+      // With the mixnet ready, main keeps the ZNS name list of this wallet's
+      // network loaded, so a name typed later answers at once. Main decides
+      // when a refresh is due, so most of these calls do nothing.
+      if (status.mode === "ready" && this.currentWallet?.chain_name) {
+        ipcRenderer.invoke("zns:warm", this.currentWallet.chain_name).catch(() => {});
+      }
     } catch {
       this.fnSetMixnetView(UNKNOWN_MIXNET_VIEW);
     }

@@ -49,6 +49,17 @@ describe("TransferRow", () => {
     expect(screen.getByText("Alice")).toBeInTheDocument();
   });
 
+  // Anyone can register a name pointing at any address, so a ZNS name is
+  // marked as one, shown beside the address, and loses to the user's own label.
+  it("shows a ZNS name beside the short address, and a contact over it", () => {
+    const { unmount } = renderRow(makeVt(), { znsLabel: "ZNS: alice.zec +1" });
+    expect(screen.getByText("ZNS: alice.zec +1 · u1somere…00000000")).toBeInTheDocument();
+    unmount();
+    renderRow(makeVt(), { contact: "Alice", znsLabel: "ZNS: mallory.zec" });
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+    expect(screen.queryByText(/mallory/)).not.toBeInTheDocument();
+  });
+
   it("falls back to the shortened txid without an address", () => {
     renderRow(makeVt({ address: undefined }));
     expect(screen.getByText("abcdef12…34567890")).toBeInTheDocument();

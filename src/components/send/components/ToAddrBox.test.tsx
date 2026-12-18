@@ -170,11 +170,17 @@ describe("ToAddrBox", () => {
     expect(screen.queryByText(/isn’t a Zcash address/)).not.toBeInTheDocument();
   });
 
-  it("Tests that a lookup the resolver did not answer says it failed", async () => {
-    mockResolveImpl = async () => ({ ok: false, reason: "network" });
+  it.each([
+    ["network", /Could not load names right now/i],
+    ["loading", /Loading names privately/i],
+    ["mixnet-not-ready", /Names need the Nym mixnet, which is still connecting/i],
+    ["mixnet-off", /Names are unavailable while the Nym mixnet is off/i],
+  ])("Tests that an unavailable name list (%s) says why, never 'no one has this name'", async (reason, text) => {
+    mockResolveImpl = async () => ({ ok: false, reason });
     render(<ToAddrBox {...makeProps()} />);
     typeName("down.zcash");
-    expect(await screen.findByText(/Could not look the name up/i, {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(await screen.findByText(text, {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(screen.queryByText(/No one has this name yet/i)).not.toBeInTheDocument();
   });
 
   it("Tests that a found name goes into the field only when the user picks it", async () => {

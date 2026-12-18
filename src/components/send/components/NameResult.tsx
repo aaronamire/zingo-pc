@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import cstyles from "../../common/Common.module.css";
 import Utils from "../../../utils/utils";
-import { isZnsAlias, resolveZnsAlias } from "../../../utils/zns";
+import { isZnsAlias, resolveZnsAlias, ZNS_FAILURE_TEXT } from "../../../utils/zns";
+import type { ZnsFailure } from "../../../utils/zns";
 import { ServerChainNameEnum } from "../../appstate";
 
 /** How long the field waits after the last keystroke before it looks a name up. */
@@ -25,7 +26,7 @@ export type NameLookup =
   | { kind: "loading"; name: string }
   | { kind: "found"; name: string; address: string }
   | { kind: "missing"; name: string }
-  | { kind: "failed"; name: string };
+  | { kind: "failed"; name: string; reason: Exclude<ZnsFailure, "not-found"> };
 
 type NameResultProps = {
   lookup: Exclude<NameLookup, { kind: "none" }>;
@@ -40,9 +41,9 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick }) => {
     lookup.kind === "loading"
       ? "Looking it up…"
       : lookup.kind === "missing"
-        ? "No one has this name yet. Check the spelling."
+        ? ZNS_FAILURE_TEXT["not-found"]
         : lookup.kind === "failed"
-          ? "Could not look the name up right now. Try again in a moment."
+          ? ZNS_FAILURE_TEXT[lookup.reason]
           : `${contact ? `Your contact ${contact}` : "Not in your contacts"} · ${Utils.trimToSmall(lookup.address, 6)}`;
   const tone = lookup.kind === "missing" || lookup.kind === "failed" ? cstyles.red : cstyles.sublight;
   const body = (
@@ -95,13 +96,9 @@ export function useNameLookup(nameQuery: string, chain: ServerChainNameEnum | ""
     const id = setTimeout(async () => {
       const result = await resolveZnsAlias(nameQuery, chain);
       if (cancelled) return;
-      setLookup(
-        result.ok
-          ? { kind: "found", name: nameQuery, address: result.address }
-          : result.reason === "network"
-            ? { kind: "failed", name: nameQuery }
-            : { kind: "missing", name: nameQuery },
-      );
+      if (result.ok) setLookup({ kind: "found", name: nameQuery, address: result.address });
+      else if (result.reason === "not-found") setLookup({ kind: "missing", name: nameQuery });
+      else setLookup({ kind: "failed", name: nameQuery, reason: result.reason });
     }, NAME_LOOKUP_MS);
     return () => {
       cancelled = true;

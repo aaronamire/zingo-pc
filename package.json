@@ -31,8 +31,7 @@
     "react-modal": "^3.16.3",
     "react-router-dom": "^7.18.3",
     "ses": "^2.3.0",
-    "url-parse": "^1.5.10",
-    "zcashname-sdk": "^0.12.0"
+    "url-parse": "^1.5.10"
   },
   "scripts": {
     "postinstall": "node set-resolutions-macos.js && (electron-builder install-app-deps || true) && patch-package",
