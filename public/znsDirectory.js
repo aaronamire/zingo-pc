@@ -151,6 +151,7 @@ function createZnsDirectory({ post, now = Date.now, networks = ZNS_NETWORKS, onC
         inFlight: null,
         phase: "idle", // idle | loading | ready | error
         error: null, // a reason string
+        errorDetail: null, // the transport's own message, for diagnosis. Never holds a name.
         lastErrorAt: null,
         generation: 0, // bumped by clear(), so a download started before it is dropped
       };
@@ -170,6 +171,7 @@ function createZnsDirectory({ post, now = Date.now, networks = ZNS_NETWORKS, onC
       fetchedAt: e.list ? e.list.fetchedAt : null,
       bytes: e.list ? e.list.bytes : 0,
       error: e.error,
+      errorDetail: e.errorDetail,
     };
   };
 
@@ -267,12 +269,14 @@ function createZnsDirectory({ post, now = Date.now, networks = ZNS_NETWORKS, onC
         };
         e.phase = "ready";
         e.error = null;
+        e.errorDetail = null;
       } catch (err) {
         if (generation !== e.generation) return state(chain);
         // The old list stays. Whether it may still be used is decided by its
         // age at the time of each question, not here.
         e.phase = "error";
         e.error = reasonOf(err);
+        e.errorDetail = err && err.message ? String(err.message).slice(0, 500) : String(err);
         e.lastErrorAt = now();
       } finally {
         if (generation === e.generation) e.inFlight = null;

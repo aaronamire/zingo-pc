@@ -982,7 +982,9 @@ async function mixnetPost(url, body, timeoutMs) {
 const znsDirectory = createZnsDirectory({
   post: mixnetPost,
   onChange: (chain, state) => {
-    console.log(`[zns] ${chain}: ${state.phase} ${state.count} names ${state.bytes} bytes${state.error ? ` (${state.error})` : ""}`);
+    console.log(
+      `[zns] ${chain}: ${state.phase} ${state.count} names ${state.bytes} bytes${state.error ? ` (${state.error}: ${state.errorDetail})` : ""}`,
+    );
   },
 });
 
