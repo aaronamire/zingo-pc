@@ -33,7 +33,7 @@ jobs:
           public/znsDirectory.js src/utils/znsDirectory.test.js src/utils/zns.ts
           src/components/addressBook/AddressbookImpl.ts
           src/components/history/components/TransferRow.tsx
-          src/components/history/components/TransferDrawer.tsx
+          src/components/history/components/TransferDrawer.tsx src/utils/znsFailureText.test.ts src/components/send/components/NameResult.tsx
       - name: No file loads zcashname-sdk
         run: "! grep -rn zcashname-sdk public src package.json"
       - name: JS tests (all suites)

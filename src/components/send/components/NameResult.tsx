@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import cstyles from "../../common/Common.module.css";
 import Utils from "../../../utils/utils";
-import { isZnsAlias, resolveZnsAlias, ZNS_FAILURE_TEXT } from "../../../utils/zns";
+import { isZnsAlias, resolveZnsAlias, znsFailureKey } from "../../../utils/zns";
+import { useI18n } from "../../../i18n/i18n";
 import type { ZnsFailure } from "../../../utils/zns";
 import { ServerChainNameEnum } from "../../appstate";
 
@@ -37,13 +38,14 @@ type NameResultProps = {
 
 /** The name being looked up under the recipient field, which a found one lets the user pick. */
 const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick }) => {
+  const { t } = useI18n();
   const line =
     lookup.kind === "loading"
       ? "Looking it up…"
       : lookup.kind === "missing"
-        ? ZNS_FAILURE_TEXT["not-found"]
+        ? t(znsFailureKey("not-found"))
         : lookup.kind === "failed"
-          ? ZNS_FAILURE_TEXT[lookup.reason]
+          ? t(znsFailureKey(lookup.reason))
           : `${contact ? `Your contact ${contact}` : "Not in your contacts"} · ${Utils.trimToSmall(lookup.address, 6)}`;
   const tone = lookup.kind === "missing" || lookup.kind === "failed" ? cstyles.red : cstyles.sublight;
   const body = (

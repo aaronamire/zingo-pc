@@ -1438,5 +1438,14 @@
   "seednotice": {
     "button": "Yedekle"
   },
-  "verify": "Doğrula"
+  "verify": "Doğrula",
+  "znsfailure": {
+    "loading": "İsimler gizli olarak yükleniyor...",
+    "mixnet-not-ready": "İsimler için Nym mixnet gerekiyor, hâlâ bağlanıyor.",
+    "mixnet-off": "Nym mixnet kapalıyken isimler kullanılamaz.",
+    "network": "İsimler şu anda yüklenemedi. Birazdan tekrar deneyin.",
+    "not-found": "Bu isim henüz kimseye ait değil. Yazımı kontrol edin.",
+    "unsupported-chain": "İsimler bu ağda kullanılamıyor.",
+    "invalid-name": "Bu geçerli bir isim değil."
+  }
 }

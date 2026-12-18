@@ -1438,5 +1438,14 @@
   "seednotice": {
     "button": "Back up"
   },
-  "verify": "Verify"
+  "verify": "Verify",
+  "znsfailure": {
+    "loading": "Loading names privately...",
+    "mixnet-not-ready": "Names need the Nym mixnet, which is still connecting.",
+    "mixnet-off": "Names are unavailable while the Nym mixnet is off.",
+    "network": "Could not load names right now. Try again in a moment.",
+    "not-found": "No one has this name yet. Check the spelling.",
+    "unsupported-chain": "Names are not available on this network.",
+    "invalid-name": "That is not a valid name."
+  }
 }

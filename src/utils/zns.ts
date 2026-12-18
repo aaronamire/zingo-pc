@@ -37,16 +37,8 @@ export type ZnsFailure =
 
 export type ZnsResolveResult = { ok: true; address: string } | { ok: false; reason: ZnsFailure };
 
-/** What the user reads for each failure. */
-export const ZNS_FAILURE_TEXT: Record<ZnsFailure, string> = {
-  loading: "Loading names privately...",
-  "mixnet-not-ready": "Names need the Nym mixnet, which is still connecting.",
-  "mixnet-off": "Names are unavailable while the Nym mixnet is off.",
-  network: "Could not load names right now. Try again in a moment.",
-  "not-found": "No one has this name yet. Check the spelling.",
-  "unsupported-chain": "Names are not available on this network.",
-  "invalid-name": "That is not a valid name.",
-};
+/** The translation key of what the user reads for each failure. */
+export const znsFailureKey = (reason: ZnsFailure): string => `znsfailure.${reason}`;
 
 /**
  * True when the answer says nothing about the name itself: the list was not

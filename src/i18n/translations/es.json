@@ -1438,5 +1438,14 @@
   "seednotice": {
     "button": "Respaldar"
   },
-  "verify": "Verificar"
+  "verify": "Verificar",
+  "znsfailure": {
+    "loading": "Cargando nombres de forma privada...",
+    "mixnet-not-ready": "Los nombres necesitan la mixnet Nym, que aún se está conectando.",
+    "mixnet-off": "Los nombres no están disponibles mientras la mixnet Nym está apagada.",
+    "network": "No se pudieron cargar los nombres. Inténtalo de nuevo en un momento.",
+    "not-found": "Nadie tiene este nombre todavía. Revisa la ortografía.",
+    "unsupported-chain": "Los nombres no están disponibles en esta red.",
+    "invalid-name": "Ese no es un nombre válido."
+  }
 }
