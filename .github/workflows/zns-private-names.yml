@@ -1,0 +1,57 @@
+# Checks this fork's feat/zns-over-mixnet branch (Zcash Build Weekend
+# Kazakhstan, "Private Names for Zingo") on every push to it. Upstream's own
+# ci.yml is not registered in a fork until Actions is enabled by hand, so this
+# file runs the same checks: the JS suites, formatting of the files the branch
+# changed, and a build of the native addon from the pinned zingolib fork, as a
+# judge's clean clone would build it.
+name: Private Names
+
+on:
+  push:
+    branches: [feat/zns-over-mixnet]
+  workflow_dispatch:
+
+concurrency:
+  group: private-names-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: yarn
+      - name: Install
+        run: yarn setup
+      - name: Formatting of the files this branch changed
+        run: >-
+          npx prettier --check
+          public/znsDirectory.js src/utils/znsDirectory.test.js src/utils/zns.ts
+          src/components/addressBook/AddressbookImpl.ts
+          src/components/history/components/TransferRow.tsx
+          src/components/history/components/TransferDrawer.tsx
+      - name: No file loads zcashname-sdk
+        run: "! grep -rn zcashname-sdk public src package.json"
+      - name: JS tests (all suites)
+        run: |
+          node scripts/generate-swapkit-secrets.js
+          CI=true node scripts/test.js --watchAll=false
+
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libsqlite3-dev pkg-config
+      - name: Native addon builds from the pinned zingolib fork
+        working-directory: native
+        run: cargo check --locked
