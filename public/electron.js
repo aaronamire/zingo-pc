@@ -993,23 +993,26 @@ const znsDirectory = createZnsDirectory({
   },
 });
 
-let znsNextRefreshAt = 0;
 // After a failed download the next try waits this long, doubling each time up
 // to the normal refresh cycle, so a mixnet that carries nothing is not asked
 // again on every 5 s status poll.
 const ZNS_RETRY_FIRST_MS = 15_000;
-let znsRetryMs = ZNS_RETRY_FIRST_MS;
+// Per chain, so a switch from testnet to mainnet refreshes the new chain's
+// list at once instead of waiting out the other chain's schedule.
+const znsSchedule = new Map(); // chain -> { nextAt, retryMs }
 function warmZns(chain) {
   if (!ZNS_NETWORKS[chain] || mixnetStatusSnapshot().mode !== "ready") return;
-  if (Date.now() < znsNextRefreshAt) return;
-  znsNextRefreshAt = Date.now() + ZNS_REFRESH_BASE_MS + Math.floor(Math.random() * ZNS_REFRESH_JITTER_MS);
+  const plan = znsSchedule.get(chain) ?? { nextAt: 0, retryMs: ZNS_RETRY_FIRST_MS };
+  znsSchedule.set(chain, plan);
+  if (Date.now() < plan.nextAt) return;
+  plan.nextAt = Date.now() + ZNS_REFRESH_BASE_MS + Math.floor(Math.random() * ZNS_REFRESH_JITTER_MS);
   znsDirectory.refresh(chain, { timeoutMs: ZNS_DOWNLOAD_TIMEOUT_MS }).then((state) => {
     if (state.phase === "ready") {
-      znsRetryMs = ZNS_RETRY_FIRST_MS;
+      plan.retryMs = ZNS_RETRY_FIRST_MS;
       return;
     }
-    znsNextRefreshAt = Date.now() + znsRetryMs;
-    znsRetryMs = Math.min(znsRetryMs * 2, ZNS_REFRESH_BASE_MS);
+    plan.nextAt = Date.now() + plan.retryMs;
+    plan.retryMs = Math.min(plan.retryMs * 2, ZNS_REFRESH_BASE_MS);
   });
 }
 
@@ -2250,8 +2253,7 @@ ipcMain.handle("mixnet:disable", async () => {
   mixnet.intent = "off";
   // Names are unavailable while the mixnet is off, and say so.
   znsDirectory.clear();
-  znsNextRefreshAt = 0;
-  znsRetryMs = ZNS_RETRY_FIRST_MS;
+  znsSchedule.clear();
   cancelMixnetReconnect();
   killProxy();
   try {
