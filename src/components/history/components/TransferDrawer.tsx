@@ -42,10 +42,20 @@ type TransferDrawerProps = {
   onClose: () => void;
   /** Addresses saved as contacts, by address. */
   contactOf: ReadonlyMap<string, string>;
+  /** ZNS names on the addresses sent to, from the local name list. */
+  znsNamesOf?: ReadonlyMap<string, string[]>;
 };
 
 /** A transfer's detail, beside the list it was opened from. */
-const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, move, onClose, contactOf }) => {
+const TransferDrawer: React.FC<TransferDrawerProps> = ({
+  item,
+  index,
+  length,
+  move,
+  onClose,
+  contactOf,
+  znsNamesOf,
+}) => {
   const { t, language } = useI18n();
   const { hide } = useDiscreet();
   const navigate = useNavigate();
@@ -87,6 +97,8 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, mo
   // The value at the time of the transfer, which is in USD.
   const pastFiat: boolean = info.currencyName === "ZEC" && fiat.currency === "USD";
   const contact: string | undefined = vt.address ? contactOf.get(vt.address) : undefined;
+  // A saved contact wins: it is the user's own word for the address.
+  const znsNames: string[] = !contact && vt.address ? (znsNamesOf?.get(vt.address) ?? []) : [];
   const { memo, replyTo } = splitReplyTo(vt.memos);
   const ownAddress = (address: string): boolean =>
     addressesUnified.some((a) => a.encoded_address === address) ||
@@ -314,6 +326,17 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, mo
                     note={t("history.addresscopied")}
                     mono
                   />
+                </span>
+              }
+            />
+          )}
+          {sent && !recipients && znsNames.length > 0 && (
+            <DetailRow
+              label="ZNS"
+              value={
+                <span title={t("znsclaim.history-hint")}>
+                  {znsNames.map((n) => `${n}.zec`).join(", ")}
+                  <span style={{ opacity: 0.7 }}>{` · ${t("znsclaim.history-not-proof")}`}</span>
                 </span>
               }
             />

@@ -312,22 +312,21 @@ const AppRoutes: React.FC = () => {
 
       // Contacts saved as a ZNS alias move to the address it resolves to, so
       // the screens that label transactions by address recognise them. Not
-      // awaited: startup must not wait on a resolver over the network. The
-      // result is applied to the book as it is by then, so a contact added in
-      // the meantime is kept; a name that does not resolve is tried next start.
-      AddressbookImpl.resolveStoredZnsAliases(book)
-        .then((resolved) => {
-          if (resolved.size === 0) return;
-          setAddressBookState((prev) => {
-            const { migrated, changed } = AddressbookImpl.migrateZnsAliases(prev, resolved);
-            if (!changed) return prev;
-            AddressbookImpl.writeAddressBook(migrated).catch((err) =>
-              console.error("address book ZNS migration write failed", err),
-            );
-            return migrated;
-          });
-        })
-        .catch((err) => console.log("address book ZNS migration failed", err));
+      // awaited: startup must not wait on names. Names load over the Nym
+      // mixnet, which is not ready yet at startup, so the lookup is asked again
+      // until the list is there (a few minutes at most). Each result is applied
+      // to the book as it is by then, so a contact added in the meantime is
+      // kept; a name still unanswered is tried at the next start.
+      AddressbookImpl.resolveStoredZnsAliasesWhenNamesLoad(book, (resolved) => {
+        setAddressBookState((prev) => {
+          const { migrated, changed } = AddressbookImpl.migrateZnsAliases(prev, resolved);
+          if (!changed) return prev;
+          AddressbookImpl.writeAddressBook(migrated).catch((err) =>
+            console.error("address book ZNS migration write failed", err),
+          );
+          return migrated;
+        });
+      }).catch((err) => console.log("address book ZNS migration failed", err));
 
       const [allSettings, authAvailability] = await Promise.all([
         ipcRenderer.invoke("loadSettings"),

@@ -2106,7 +2106,7 @@ dependencies = [
 [[package]]
 name = "pepper-sync"
 version = "0.8.0"
-source = "git+https://github.com/zingolabs/zingolib?rev=1b088d2c63fb798e92799186a2061bcae17260d1#1b088d2c63fb798e92799186a2061bcae17260d1"
+source = "git+https://github.com/aaronamire/zingolib?rev=1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc#1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc"
 dependencies = [
  "bip32",
  "crossbeam-channel",
@@ -4295,7 +4295,7 @@ dependencies = [
 [[package]]
 name = "zingolib"
 version = "9.0.0"
-source = "git+https://github.com/zingolabs/zingolib?rev=1b088d2c63fb798e92799186a2061bcae17260d1#1b088d2c63fb798e92799186a2061bcae17260d1"
+source = "git+https://github.com/aaronamire/zingolib?rev=1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc#1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc"
 dependencies = [
  "bech32",
  "bip0039",
@@ -4403,7 +4403,7 @@ dependencies = [
 [[package]]
 name = "zl-common"
 version = "0.1.0"
-source = "git+https://github.com/zingolabs/zingolib?rev=1b088d2c63fb798e92799186a2061bcae17260d1#1b088d2c63fb798e92799186a2061bcae17260d1"
+source = "git+https://github.com/aaronamire/zingolib?rev=1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc#1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc"
 dependencies = [
  "bip0039",
  "bip32",
@@ -4432,7 +4432,7 @@ dependencies = [
 [[package]]
 name = "zl-file-format"
 version = "0.1.0"
-source = "git+https://github.com/zingolabs/zingolib?rev=1b088d2c63fb798e92799186a2061bcae17260d1#1b088d2c63fb798e92799186a2061bcae17260d1"
+source = "git+https://github.com/aaronamire/zingolib?rev=1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc#1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc"
 dependencies = [
  "append-only-vec",
  "bip0039",
@@ -4462,7 +4462,7 @@ dependencies = [
 [[package]]
 name = "zl-netutils"
 version = "8.0.0"
-source = "git+https://github.com/zingolabs/zingolib?rev=1b088d2c63fb798e92799186a2061bcae17260d1#1b088d2c63fb798e92799186a2061bcae17260d1"
+source = "git+https://github.com/aaronamire/zingolib?rev=1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc#1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc"
 dependencies = [
  "hickory-resolver",
  "http",

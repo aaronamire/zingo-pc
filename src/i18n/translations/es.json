@@ -1438,5 +1438,45 @@
   "seednotice": {
     "button": "Respaldar"
   },
-  "verify": "Verificar"
+  "verify": "Verificar",
+  "znsclaim": {
+    "history-hint": "Cualquiera puede registrar un nombre que apunte a una dirección. No prueba quién es su dueño.",
+    "history-not-proof": "no prueba la identidad",
+    "open": "Obtener un nombre",
+    "title": "Obtén un Zcash Name para esta dirección",
+    "intro": "Así podrán pagarte como nombre.zec en lugar de esta dirección larga. El nombre se registra pagando a la tesorería de ZNS desde esta billetera; revisas el pago en Enviar antes de que salga.",
+    "name-label": "Nombre",
+    "term-label": "Duración",
+    "term": {
+      "1y": "1 año",
+      "2y": "2 años",
+      "5y": "5 años",
+      "forever": "Para siempre"
+    },
+    "checking": "Comprobando la lista de nombres en este equipo...",
+    "free": "{{name}} está libre.",
+    "taken": "Alguien ya tiene este nombre.",
+    "yours": "Este nombre ya apunta a esta dirección.",
+    "problem": {
+      "invalid-name": "Usa de 1 a 62 letras minúsculas y dígitos.",
+      "not-unified": "Los nombres solo pueden apuntar a una dirección unificada.",
+      "wrong-chain": "Esta dirección no es de la red de la billetera.",
+      "memo-too-long": "Este nombre y esta dirección no caben en un memo."
+    },
+    "no-price": "Precio desconocido: el precio de ZEC llega por Nym y aún no ha llegado",
+    "price-note": "Incluye un {{margin}}% por la variación del precio. La acuñadora de ZNS se queda con cualquier pago de más. Si el nombre está ocupado o reservado, o el pago no alcanza, lo devuelve menos {{fee}} {{currency}}.",
+    "send-busy": "Enviar tiene un pago en curso. Envíalo o bórralo primero.",
+    "no-treasury": "En esta red no se pueden obtener nombres.",
+    "review": "Revisar en Enviar",
+    "privacy": "Escribir aquí no envía nada: el nombre se comprueba con la lista ya descargada por Nym. Solo el pago de registro revela el nombre, y solo a la acuñadora de ZNS."
+  },
+  "znsfailure": {
+    "loading": "Cargando nombres de forma privada...",
+    "mixnet-not-ready": "Los nombres necesitan la mixnet Nym, que aún se está conectando.",
+    "mixnet-off": "Los nombres no están disponibles mientras la mixnet Nym está apagada.",
+    "network": "No se pudieron cargar los nombres. Inténtalo de nuevo en un momento.",
+    "not-found": "Nadie tiene este nombre todavía. Revisa la ortografía.",
+    "unsupported-chain": "Los nombres no están disponibles en esta red.",
+    "invalid-name": "Ese no es un nombre válido."
+  }
 }

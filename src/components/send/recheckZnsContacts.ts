@@ -2,8 +2,13 @@ import { AddressBookEntryClass, ServerChainNameEnum, ToAddrClass } from "../apps
 import { isSameZnsAlias, resolveZnsAlias } from "../../utils/zns";
 import type { ZnsResolveResult } from "../../utils/zns";
 
-/** How long the lookup of one name may hold up opening the confirmation. */
-const RECHECK_TIMEOUT_MS = 8000;
+/**
+ * How long the lookup of one name may hold up opening the confirmation. Main
+ * gives a refresh of the name list over Nym 30 s (ZNS_PAYMENT_TIMEOUT_MS in
+ * public/electron.js), and this waits a little longer so main's own answer,
+ * "could not check" included, is the one that arrives.
+ */
+const RECHECK_TIMEOUT_MS = 32_000;
 
 /** What the lookup right before a payment found for one recipient. */
 export type ZnsCheckType =
@@ -39,7 +44,7 @@ export const znsContactFor = (
   );
 
 /**
- * Resolve again, skipping the cache, the name of every recipient that is a
+ * Resolve again, from a name list under a minute old, the name of every recipient that is a
  * contact saved from one, and compare it with the address the contact holds.
  * Each name is asked once, all at the same time, each bounded.
  */
@@ -48,7 +53,7 @@ export const recheckZnsContacts = async (
   addressBook: AddressBookEntryClass[],
   chain: ServerChainNameEnum,
   resolve: (alias: string, chain: ServerChainNameEnum) => Promise<ZnsResolveResult> = (alias, c) =>
-    resolveZnsAlias(alias, c, { fresh: true }),
+    resolveZnsAlias(alias, c, { beforePayment: true }),
   timeoutMs: number = RECHECK_TIMEOUT_MS,
 ): Promise<ZnsRecheckType> => {
   const contacts = toaddrs
@@ -77,6 +82,8 @@ export const recheckZnsContacts = async (
       }
       if (answer.address !== toaddr.to) result.moved.push({ id: toaddr.id, alias, address: answer.address });
     } else if (answer?.reason === "not-found") {
+      // Only a list that loaded and lacks the name says "not-found". A list
+      // that could not load is "unchecked" below, and the payment goes ahead.
       if (!result.gone.includes(alias)) result.gone.push(alias);
     } else {
       result.checks[toaddr.id] = { kind: "unchecked", alias };

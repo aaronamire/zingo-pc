@@ -5,7 +5,9 @@ import {
   labelWithZnsAlias,
   znsAliasInLabel,
   resolveZnsAlias,
-  _clearZnsCacheForTests,
+  reverseZnsNames,
+  isZnsUnavailable,
+  znsHistoryLabel,
 } from "./zns";
 import { ServerChainNameEnum } from "../components/appstate";
 
@@ -111,7 +113,6 @@ describe("zns utility", () => {
 
   describe("resolveZnsAlias", () => {
     beforeEach(() => {
-      _clearZnsCacheForTests();
       ipcRenderer.invoke.mockReset();
     });
 
@@ -119,13 +120,17 @@ describe("zns utility", () => {
       ipcRenderer.invoke.mockResolvedValue({ ok: true, address: "u1qq...mainnet" });
       const result = await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName);
       expect(result).toEqual({ ok: true, address: "u1qq...mainnet" });
-      expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:resolve", "alice", ServerChainNameEnum.mainChainName);
+      expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:resolve", "alice", ServerChainNameEnum.mainChainName, {
+        beforePayment: false,
+      });
     });
 
     it("passes the bare name to IPC (strips .zcash)", async () => {
       ipcRenderer.invoke.mockResolvedValue({ ok: true, address: "u1qq...xxx" });
       await resolveZnsAlias("Bob123.ZCASH", ServerChainNameEnum.testChainName);
-      expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:resolve", "bob123", ServerChainNameEnum.testChainName);
+      expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:resolve", "bob123", ServerChainNameEnum.testChainName, {
+        beforePayment: false,
+      });
     });
 
     it("returns not-found when IPC reports not-found", async () => {
@@ -146,22 +151,11 @@ describe("zns utility", () => {
       expect(result).toEqual({ ok: false, reason: "unsupported-chain" });
     });
 
-    it("asks again with fresh, past a cached answer", async () => {
-      ipcRenderer.invoke
-        .mockResolvedValueOnce({ ok: true, address: "u1old" })
-        .mockResolvedValueOnce({ ok: true, address: "u1new" });
-      await resolveZnsAlias("pepe.zec", ServerChainNameEnum.mainChainName);
-      expect(await resolveZnsAlias("pepe.zec", ServerChainNameEnum.mainChainName)).toEqual({
-        ok: true,
-        address: "u1old",
-      });
-      expect(await resolveZnsAlias("pepe.zec", ServerChainNameEnum.mainChainName, { fresh: true })).toEqual({
-        ok: true,
-        address: "u1new",
-      });
-      expect(await resolveZnsAlias("pepe.zec", ServerChainNameEnum.mainChainName)).toEqual({
-        ok: true,
-        address: "u1new",
+    it("asks main for a fresh list before a payment", async () => {
+      ipcRenderer.invoke.mockResolvedValue({ ok: true, address: "u1new" });
+      await resolveZnsAlias("pepe.zec", ServerChainNameEnum.mainChainName, { beforePayment: true });
+      expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:resolve", "pepe", ServerChainNameEnum.mainChainName, {
+        beforePayment: true,
       });
     });
 
@@ -171,37 +165,58 @@ describe("zns utility", () => {
       expect(result).toEqual({ ok: false, reason: "network" });
     });
 
-    it("caches successful resolutions and does not call IPC twice", async () => {
-      ipcRenderer.invoke.mockResolvedValue({ ok: true, address: "u1qq...cached" });
-      const a = await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName);
-      const b = await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName);
-      expect(a).toEqual(b);
-      expect(ipcRenderer.invoke).toHaveBeenCalledTimes(1);
-    });
-
-    it("caches not-found responses (negative caching)", async () => {
+    // Main's list is the cache. A cache here would answer from an older
+    // list than main holds.
+    it("keeps no cache of its own: each call asks main", async () => {
       ipcRenderer.invoke.mockResolvedValue({ ok: false, reason: "not-found" });
       await resolveZnsAlias("ghost.zcash", ServerChainNameEnum.mainChainName);
       await resolveZnsAlias("ghost.zcash", ServerChainNameEnum.mainChainName);
-      expect(ipcRenderer.invoke).toHaveBeenCalledTimes(1);
-    });
-
-    it("does NOT cache network errors (retries on next call)", async () => {
-      ipcRenderer.invoke.mockResolvedValue({ ok: false, reason: "network" });
-      await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName);
-      await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName);
       expect(ipcRenderer.invoke).toHaveBeenCalledTimes(2);
     });
 
-    it("separates cache by chain (mainnet vs testnet are different keys)", async () => {
-      ipcRenderer.invoke
-        .mockResolvedValueOnce({ ok: true, address: "u1qq...main" })
-        .mockResolvedValueOnce({ ok: true, address: "utest1qq...test" });
-      const main = await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName);
-      const test = await resolveZnsAlias("alice.zcash", ServerChainNameEnum.testChainName);
-      expect(main).toEqual({ ok: true, address: "u1qq...main" });
-      expect(test).toEqual({ ok: true, address: "utest1qq...test" });
-      expect(ipcRenderer.invoke).toHaveBeenCalledTimes(2);
+    it.each(["loading", "mixnet-not-ready", "mixnet-off"])("forwards %s from main", async (reason) => {
+      ipcRenderer.invoke.mockResolvedValue({ ok: false, reason });
+      expect(await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName)).toEqual({ ok: false, reason });
+    });
+
+    it("a missing answer from main is network, never not-found", async () => {
+      ipcRenderer.invoke.mockResolvedValue(undefined);
+      expect(await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName)).toEqual({
+        ok: false,
+        reason: "network",
+      });
+    });
+  });
+
+  describe("isZnsUnavailable", () => {
+    it("is true for every reason except not-found and bad input", () => {
+      expect(["network", "loading", "mixnet-not-ready", "mixnet-off"].every((r) => isZnsUnavailable(r as never))).toBe(
+        true,
+      );
+      expect(["not-found", "invalid-name", "unsupported-chain"].some((r) => isZnsUnavailable(r as never))).toBe(false);
+    });
+  });
+
+  describe("reverseZnsNames", () => {
+    beforeEach(() => ipcRenderer.invoke.mockReset());
+
+    it("asks main and sends nothing for an empty list", async () => {
+      expect(await reverseZnsNames(ServerChainNameEnum.testChainName, [])).toEqual({});
+      expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+      ipcRenderer.invoke.mockResolvedValue({ utest1a: ["amy"] });
+      expect(await reverseZnsNames(ServerChainNameEnum.testChainName, ["utest1a", "utest1b"])).toEqual({
+        utest1a: ["amy"],
+      });
+      expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:reverse", "test", ["utest1a", "utest1b"]);
+    });
+  });
+
+  describe("znsHistoryLabel", () => {
+    it("marks the name, picks the first alphabetically and counts the rest", () => {
+      expect(znsHistoryLabel(undefined)).toBeUndefined();
+      expect(znsHistoryLabel([])).toBeUndefined();
+      expect(znsHistoryLabel(["alice"])).toBe("ZNS: alice.zec");
+      expect(znsHistoryLabel(["zed", "amy", "bob"])).toBe("ZNS: amy.zec +2");
     });
   });
 });

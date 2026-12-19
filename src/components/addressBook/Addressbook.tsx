@@ -5,7 +5,7 @@ import { AddressBookEntryClass, AddressKindEnum, ServerChainNameEnum, ZEC_SWAP_C
 import Utils from "../../utils/utils";
 import { ContextApp } from "../../context/ContextAppState";
 import { useI18n } from "../../i18n/i18n";
-import { isSameZnsAlias, isZnsAlias, resolveZnsAlias } from "../../utils/zns";
+import { isSameZnsAlias, isZnsAlias, isZnsUnavailable, resolveZnsAlias, znsFailureKey } from "../../utils/zns";
 import {
   canonicalChainAddress,
   chainFromPaymentUri,
@@ -350,8 +350,8 @@ const AddressBook: React.FC<AddressBookProps> = ({
         const error =
           result.reason === "not-found"
             ? t("addressbook.zns-not-found")
-            : result.reason === "network"
-              ? t("addressbook.zns-failed")
+            : isZnsUnavailable(result.reason)
+              ? t(znsFailureKey(result.reason))
               : result.reason === "unsupported-chain"
                 ? t("addressbook.zns-unsupported")
                 : t("addressbook.zns-invalid");

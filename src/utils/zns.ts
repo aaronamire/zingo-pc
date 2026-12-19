@@ -1,14 +1,10 @@
 // Zcash Names Service (ZNS) — renderer-side client.
 //
-// The actual network call is made by the main process via the "zns:resolve"
-// IPC handler (which uses the `zcashname-sdk` package). The renderer cannot
-// do it directly because:
-//   - the production CSP forbids `connect-src` to external hosts
-//   - cross-origin fetch from `file://` is blocked by CORS
-//   - MAS / Flatpak sandboxes grant network at the app level (main process)
-//
-// This module keeps the public API stable (callers don't know about IPC) and
-// adds an in-memory cache so a debounced UI doesn't hammer the indexer.
+// The main process answers every question from the public name list it
+// downloaded over the Nym mixnet (public/znsDirectory.js), so a lookup here
+// is an IPC round trip into memory and sends nothing anywhere. That is also
+// why there is no cache on this side: main's list is the cache, and its
+// freshness rules decide when it is too old to answer from.
 
 import { ServerChainNameEnum } from "../components/appstate";
 import { ipcRenderer } from "../electronBridge";
@@ -30,13 +26,26 @@ const ZNS_NAME_RE = /^[a-z0-9]{1,62}$/;
 // so someone typing one is asking for a name. Nothing else is.
 const ZNS_ALIAS_RE = /^([a-z0-9]{1,62})\.(?:zcash|zec)$/i;
 
-const CACHE_TTL_MS = 5 * 60 * 1000;
-type CacheEntry = { address: string | null; expiresAt: number };
-const cache: Map<string, CacheEntry> = new Map();
+export type ZnsFailure =
+  | "not-found"
+  | "network"
+  | "unsupported-chain"
+  | "invalid-name"
+  | "loading"
+  | "mixnet-not-ready"
+  | "mixnet-off";
 
-export type ZnsResolveResult =
-  | { ok: true; address: string }
-  | { ok: false; reason: "not-found" | "network" | "unsupported-chain" | "invalid-name" };
+export type ZnsResolveResult = { ok: true; address: string } | { ok: false; reason: ZnsFailure };
+
+/** The translation key of what the user reads for each failure. */
+export const znsFailureKey = (reason: ZnsFailure): string => `znsfailure.${reason}`;
+
+/**
+ * True when the answer says nothing about the name itself: the list was not
+ * there to ask. Only "not-found" means the name is unregistered.
+ */
+export const isZnsUnavailable = (reason: ZnsFailure): boolean =>
+  reason === "network" || reason === "loading" || reason === "mixnet-not-ready" || reason === "mixnet-off";
 
 /** True if `s` looks like a ZNS alias (e.g. "alice.zcash" or "alice.zec"). */
 export function isZnsAlias(s: string): boolean {
@@ -89,37 +98,45 @@ export function znsAliasInLabel(label: string): string | null {
 
 /**
  * Resolve a name (or a full alias like "alice.zcash") to a UA via the
- * main-process IPC. `fresh` skips the cache: the lookup right before a payment
- * must see a change made a minute ago.
+ * main-process IPC. `beforePayment` asks main for a list under a minute old,
+ * refreshing it first if needed: the lookup right before a payment must see a
+ * change made a minute ago.
  */
 export async function resolveZnsAlias(
   aliasOrName: string,
   chain: ServerChainNameEnum | "",
-  { fresh = false }: { fresh?: boolean } = {},
+  { beforePayment = false }: { beforePayment?: boolean } = {},
 ): Promise<ZnsResolveResult> {
   const bare = aliasOrName.includes(".") ? extractZnsName(aliasOrName) : aliasOrName.trim().toLowerCase();
   if (!bare || !ZNS_NAME_RE.test(bare)) return { ok: false, reason: "invalid-name" };
-
-  const cacheKey = `${chain}:${bare}`;
-  const cached = cache.get(cacheKey);
-  if (!fresh && cached && cached.expiresAt > Date.now()) {
-    return cached.address ? { ok: true, address: cached.address } : { ok: false, reason: "not-found" };
-  }
-
-  const result: ZnsResolveResult = await ipcRenderer.invoke("zns:resolve", bare, chain);
-
-  // Cache successful resolutions and not-found (negative caching), but NOT
-  // network / unsupported-chain errors — those should retry next call.
-  if (result?.ok) {
-    cache.set(cacheKey, { address: result.address, expiresAt: Date.now() + CACHE_TTL_MS });
-  } else if (result?.reason === "not-found") {
-    cache.set(cacheKey, { address: null, expiresAt: Date.now() + CACHE_TTL_MS });
-  }
-
-  return result;
+  const result: ZnsResolveResult | undefined = await ipcRenderer.invoke("zns:resolve", bare, chain, {
+    beforePayment,
+  });
+  return result ?? { ok: false, reason: "network" };
 }
 
-/** Test-only: drop all cached entries. */
-export function _clearZnsCacheForTests(): void {
-  cache.clear();
+/**
+ * The ZNS names on each address, from main's list. Addresses with none are
+ * left out. Sends nothing over any network.
+ */
+export async function reverseZnsNames(
+  chain: ServerChainNameEnum | "",
+  addresses: string[],
+): Promise<Record<string, string[]>> {
+  if (addresses.length === 0) return {};
+  const names: Record<string, string[]> | undefined = await ipcRenderer.invoke("zns:reverse", chain, addresses);
+  return names ?? {};
+}
+
+/**
+ * How history shows the ZNS names on an address the user paid: marked as a
+ * ZNS name, the first alphabetically, and how many more there are. Anyone can
+ * register a name that points at someone else's address, so this is a hint
+ * shown beside the address, never instead of it, and a saved contact label
+ * always wins over it.
+ */
+export function znsHistoryLabel(names: string[] | undefined): string | undefined {
+  if (!names || names.length === 0) return undefined;
+  const [first, ...rest] = [...names].sort();
+  return `ZNS: ${first}.zec${rest.length > 0 ? ` +${rest.length}` : ""}`;
 }

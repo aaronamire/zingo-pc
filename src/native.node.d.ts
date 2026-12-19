@@ -89,6 +89,7 @@ export function get_total_value_to_address(): Promise<string>;
 export function get_total_spends_to_address(): Promise<string>;
 export function zec_price_over_mixnet(): Promise<string>;
 export function mixnet_fetch(url: string, timeoutMs: number): Promise<string>;
+export function mixnet_post_json(url: string, jsonBody: string, timeoutMs: number): Promise<string>;
 export function mixnet_status(): Promise<string>;
 export function mixnet_doctor_snapshot(): Promise<string>;
 export function mixnet_probe_tunnel(): Promise<string>;

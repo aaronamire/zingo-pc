@@ -293,9 +293,9 @@ crate-type = ["cdylib"]
 # librustzcash release cohort from crates.io, so the [patch.crates-io] table
 # is gone. A send-all covers the most valuable notes that fit one transaction,
 # and max_send_value can answer less than the shielded balance.
-zingolib = { git = "https://github.com/zingolabs/zingolib", rev = "1b088d2c63fb798e92799186a2061bcae17260d1", features = ["nym", "perspective"] }
-pepper-sync = { git = "https://github.com/zingolabs/zingolib", rev = "1b088d2c63fb798e92799186a2061bcae17260d1" }
-zl-netutils = { git = "https://github.com/zingolabs/zingolib", rev = "1b088d2c63fb798e92799186a2061bcae17260d1" }
+zingolib = { git = "https://github.com/aaronamire/zingolib", rev = "1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc", features = ["nym", "perspective"] }
+pepper-sync = { git = "https://github.com/aaronamire/zingolib", rev = "1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc" }
+zl-netutils = { git = "https://github.com/aaronamire/zingolib", rev = "1e6b01c55f33b99e91e7ca6ff53cb8c2b4a114bc" }
 # The txid list zingolib's transmit_calculated takes; the version zingolib uses.
 nonempty = "0.11.0"
 
