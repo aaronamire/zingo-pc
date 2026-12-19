@@ -7,7 +7,7 @@ import { SendPageStateClass, ServerChainNameEnum, ToAddrClass } from "../../apps
 jest.mock("../../../electronBridge");
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { ipcRenderer } = require("../../../electronBridge");
+const { ipcRenderer, native } = require("../../../electronBridge");
 
 const UA = "utest1" + "q".repeat(100);
 const TREASURY = "utest1treasury" + "t".repeat(60);
@@ -34,7 +34,12 @@ const renderModal = (overrides: Record<string, unknown> = {}) => {
 const typeName = (name: string) => fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
 const reviewButton = () => screen.getByRole("button", { name: "Review in Send" });
 
-beforeEach(() => (ipcRenderer.invoke as jest.Mock).mockReset());
+beforeEach(() => {
+  (ipcRenderer.invoke as jest.Mock).mockReset();
+  native.zec_price_over_mixnet = jest.fn(async () => {
+    throw new Error("refused: mixnet not ready");
+  });
+});
 
 describe("ClaimNameModal", () => {
   it("a free name is priced from the mint's table and handed to Send as the claim payment", async () => {
@@ -129,6 +134,24 @@ describe("ClaimNameModal", () => {
     expect(await screen.findByText("Use 1 to 62 lowercase letters and digits.")).toBeInTheDocument();
     const resolves = (ipcRenderer.invoke as jest.Mock).mock.calls.filter((c) => c[0] === "zns:resolve");
     expect(resolves).toHaveLength(0);
+  });
+
+  it("on testnet, where the wallet keeps no price, asks for it over the same Nym-only call", async () => {
+    native.zec_price_over_mixnet = jest.fn(async () => JSON.stringify({ current_price: 600 }));
+    answer(() => ({ ok: false, reason: "not-found" }));
+    renderModal({ zecPrice: 0 });
+    typeName("privatenamesdemo");
+    expect(await screen.findByText("0.03060007 TAZ")).toBeInTheDocument();
+    expect(native.zec_price_over_mixnet).toHaveBeenCalledTimes(1);
+  });
+
+  it("with the wallet's own price it asks for none", async () => {
+    native.zec_price_over_mixnet = jest.fn(async () => JSON.stringify({ current_price: 1 }));
+    answer(() => ({ ok: false, reason: "not-found" }));
+    renderModal({ zecPrice: 600 });
+    typeName("privatenamesdemo");
+    expect(await screen.findByText("0.03060007 TAZ")).toBeInTheDocument();
+    expect(native.zec_price_over_mixnet).not.toHaveBeenCalled();
   });
 
   it("only ever asks main for the treasury constant and the local list", async () => {

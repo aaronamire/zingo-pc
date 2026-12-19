@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import styles from "../Receive.module.css";
 import routes from "../../../constants/routes.json";
 import { ContextApp } from "../../../context/ContextAppState";
-import { ipcRenderer } from "../../../electronBridge";
+import { ipcRenderer, native } from "../../../electronBridge";
 import { useI18n } from "../../../i18n/i18n";
 import { ZcashURITarget } from "../../../utils/uris";
 import { ServerChainNameEnum, ToAddrClass } from "../../appstate";
@@ -50,7 +50,7 @@ type Availability =
 const ClaimNameModal: React.FC<ClaimNameModalProps> = ({ address, currencyName, modalIsOpen, closeModal }) => {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const { currentWallet, zecPrice, setSendTo, sendPageState } = useContext(ContextApp);
+  const { currentWallet, zecPrice: walletPrice, setSendTo, sendPageState } = useContext(ContextApp);
   const chain: ServerChainNameEnum | "" = currentWallet?.chain_name ?? "";
   const [name, setName] = useState<string>("");
   const [term, setTerm] = useState<ZnsTerm>("1y");
@@ -69,6 +69,26 @@ const ClaimNameModal: React.FC<ClaimNameModalProps> = ({ address, currencyName, 
       live = false;
     };
   }, [chain]);
+
+  // The mint prices a claim in dollars at the real ZEC rate, on testnet too.
+  // The wallet keeps a price only on mainnet (TAZ has none to show), so on
+  // testnet it is asked here, by the same call: over Nym, refused otherwise.
+  const [askedPrice, setAskedPrice] = useState<number>(0);
+  useEffect(() => {
+    if (walletPrice > 0) return;
+    let live = true;
+    native
+      .zec_price_over_mixnet()
+      .then((raw: string) => {
+        const price = Number(JSON.parse(raw)?.current_price);
+        if (live && Number.isFinite(price) && price > 0) setAskedPrice(price);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [walletPrice]);
+  const zecPrice = walletPrice > 0 ? walletPrice : askedPrice;
 
   const problem = name ? checkClaim(name, address, chain, term) : null;
 

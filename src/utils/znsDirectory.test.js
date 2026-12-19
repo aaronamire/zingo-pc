@@ -67,7 +67,10 @@ function setup({ replies, clock = { t: 1_000_000 }, status = honestStatus } = {}
     if (answer instanceof Error) throw answer;
     return answer;
   };
-  const dir = createZnsDirectory({ post: transport, now: () => clock.t });
+  const sleep = async (ms) => {
+    clock.t += ms;
+  };
+  const dir = createZnsDirectory({ post: transport, now: () => clock.t, sleep });
   return { dir, post, calls, statusCalls, clock };
 }
 
@@ -353,6 +356,38 @@ describe("one download at a time, chains kept apart", () => {
       expect(state.error).toBe("network");
       // Unavailable, never "not-found": the pre-payment check must not block on it.
       expect(dir.resolve("test", "alice")).toEqual({ ok: false, reason: "network" });
+    });
+
+    test("a server not synced for a moment is asked again, both requests, and then used", async () => {
+      let statusAsked = 0;
+      const { dir, calls, statusCalls } = setup({
+        replies: [reply([rec("alice", U_A)]), reply([rec("alice", U_B)])],
+        status: (url) => honestStatus(url, ++statusAsked === 1 ? { synced: false } : {}),
+      });
+      const state = await dir.refresh("test");
+      expect(state.phase).toBe("ready");
+      expect(statusCalls).toHaveLength(2);
+      // The list fetched while the server was behind is not the one used.
+      expect(calls).toHaveLength(2);
+      expect(dir.resolve("test", "alice")).toEqual({ ok: true, address: U_B });
+    });
+
+    test("a server that stays behind is refused after one more try", async () => {
+      const { dir, statusCalls } = setup({
+        replies: [reply([rec("alice", U_A)])],
+        status: (url) => honestStatus(url, { synced: false }),
+      });
+      expect((await dir.refresh("test")).phase).toBe("error");
+      expect(statusCalls).toHaveLength(2);
+    });
+
+    test("no time left for the pause: no second try", async () => {
+      const { dir, statusCalls } = setup({
+        replies: [reply([rec("alice", U_A)])],
+        status: (url) => honestStatus(url, { synced: false }),
+      });
+      expect((await dir.refresh("test", { timeoutMs: 3_000 })).phase).toBe("error");
+      expect(statusCalls).toHaveLength(1);
     });
 
     test("a refused identity keeps the list held before", async () => {

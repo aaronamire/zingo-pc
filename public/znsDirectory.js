@@ -29,6 +29,8 @@ const listPageBody = (offset) =>
   `{"jsonrpc":"2.0","id":1,"method":"list_names","params":{"limit":${LIST_PAGE_SIZE},"offset":${offset}}}`;
 const MAX_PAGES = 200;
 const RESPONSE_TOO_BIG = -32008;
+// Not a server code: marks our own refusal of a server that says it is behind.
+const NOT_SYNCED = "not-synced";
 
 // The registry each network's servers must report serving: the viewing key and
 // treasury address published in the ZNS SDK (zcashme/zns-resolver,
@@ -68,6 +70,10 @@ const PAYMENT_MAX_AGE_MS = 60 * 1000;
 // list a little older is acceptable there. Past this, no labels at all.
 const REVERSE_MAX_AGE_MS = 15 * 60 * 1000;
 const DOWNLOAD_TIMEOUT_MS = 60 * 1000;
+// A server reports itself not synced for a few seconds while it takes in a new
+// block (seen live: 1 status in 9). Then both requests are asked again, once,
+// after this pause, rather than failing a download that a moment later is fine.
+const RESYNC_PAUSE_MS = 4 * 1000;
 
 // Reasons the transport can give, passed through to the user unchanged.
 const TRANSPORT_REASONS = new Set(["mixnet-off", "mixnet-not-ready", "network"]);
@@ -153,15 +159,18 @@ function buildIndex(records, prefix) {
   return { byName, byAddress, skipped };
 }
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
  * @param post      (url, body, timeoutMs) => Promise<{ status, body }>. Rejects
  *                  with `error.reason` set to "mixnet-off" or "mixnet-not-ready"
  *                  when it refused to send.
  * @param now       defaults to Date.now
+ * @param sleep     (ms) => Promise, defaults to a timer
  * @param networks  endpoints and address prefix per chain
  * @param onChange  (chain, state) => void, after every state change
  */
-function createZnsDirectory({ post, now = Date.now, networks = ZNS_NETWORKS, onChange = () => {} }) {
+function createZnsDirectory({ post, now = Date.now, sleep = pause, networks = ZNS_NETWORKS, onChange = () => {} }) {
   if (typeof post !== "function") throw new Error("createZnsDirectory: post is required");
   const chains = new Map();
 
@@ -234,11 +243,21 @@ function createZnsDirectory({ post, now = Date.now, networks = ZNS_NETWORKS, onC
     if (!result || result.viewing_key !== net.viewingKey || result.treasury_address !== net.treasury) {
       throw new ZnsReplyError("server does not report the published ZNS registry");
     }
-    if (result.synced !== true) throw new ZnsReplyError("server reports it is not synced");
+    if (result.synced !== true) throw new ZnsReplyError("server reports it is not synced", NOT_SYNCED);
     return { syncedHeight: typeof result.synced_height === "number" ? result.synced_height : null };
   }
 
   async function downloadFrom(url, net, deadline) {
+    try {
+      return await downloadPairFrom(url, net, deadline);
+    } catch (e) {
+      if (!(e instanceof ZnsReplyError) || e.code !== NOT_SYNCED || deadline - now() <= RESYNC_PAUSE_MS) throw e;
+    }
+    await sleep(RESYNC_PAUSE_MS);
+    return downloadPairFrom(url, net, deadline);
+  }
+
+  async function downloadPairFrom(url, net, deadline) {
     const left = () => Math.max(1, deadline - now());
     // Asked side by side, so the check costs no extra round trip. The list is
     // used only once the check has passed.
