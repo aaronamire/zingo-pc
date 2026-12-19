@@ -7,6 +7,7 @@ const path = require("path");
 const {
   createZnsDirectory,
   RESOLVE_ALL_BODY,
+  STATUS_BODY,
   listPageBody,
   ZNS_NETWORKS,
   PAYMENT_MAX_AGE_MS,
@@ -34,8 +35,23 @@ const rpcError = (code, message = "err") => ({
 });
 const refusal = (reason) => Object.assign(new Error(reason), { reason });
 
-function setup({ replies, clock = { t: 1_000_000 } } = {}) {
+const networkOf = (url) => Object.values(ZNS_NETWORKS).find((n) => n.endpoints.includes(url));
+// What an honest, synced server reports for `status`.
+const honestStatus = (url, overrides = {}) =>
+  reply({
+    synced_height: 4_761_566,
+    synced: true,
+    viewing_key: networkOf(url).viewingKey,
+    treasury_address: networkOf(url).treasury,
+    ...overrides,
+  });
+
+// `post` answers the list requests from `replies`; the identity check
+// (STATUS_BODY) is answered by `status` and recorded apart in `statusCalls`,
+// so the list assertions below count list requests only.
+function setup({ replies, clock = { t: 1_000_000 }, status = honestStatus } = {}) {
   const calls = [];
+  const statusCalls = [];
   const queue = [...(replies ?? [])];
   const post = jest.fn(async (url, body, timeoutMs) => {
     calls.push({ url, body, timeoutMs });
@@ -44,8 +60,15 @@ function setup({ replies, clock = { t: 1_000_000 } } = {}) {
     if (next instanceof Error) throw next;
     return next;
   });
-  const dir = createZnsDirectory({ post, now: () => clock.t });
-  return { dir, post, calls, clock };
+  const transport = async (url, body, timeoutMs) => {
+    if (body !== STATUS_BODY) return post(url, body, timeoutMs);
+    statusCalls.push({ url, body, timeoutMs });
+    const answer = status(url);
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  const dir = createZnsDirectory({ post: transport, now: () => clock.t });
+  return { dir, post, calls, statusCalls, clock };
 }
 
 const U_A = "utest1aaaa";
@@ -306,6 +329,65 @@ describe("one download at a time, chains kept apart", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
+  describe("server identity", () => {
+    test("a list is used only from a server reporting the published registry, synced", async () => {
+      const { dir, statusCalls } = setup({ replies: [reply([rec("alice", U_A)])] });
+      await dir.refresh("test");
+      expect(dir.resolve("test", "alice")).toEqual({ ok: true, address: U_A });
+      expect(statusCalls.map((c) => c.url)).toEqual(ZNS_NETWORKS.test.endpoints);
+      expect(dir.state("test").syncedHeight).toBe(4_761_566);
+    });
+
+    test.each([
+      ["another viewing key", { viewing_key: "uviewtest1somebodyelse" }],
+      ["another treasury", { treasury_address: "utest1somebodyelse" }],
+      ["no viewing key", { viewing_key: undefined }],
+      ["not synced", { synced: false }],
+    ])("a server reporting %s is refused, and its list is not used", async (_what, overrides) => {
+      const { dir } = setup({
+        replies: [reply([rec("alice", U_A)])],
+        status: (url) => honestStatus(url, overrides),
+      });
+      const state = await dir.refresh("test");
+      expect(state.phase).toBe("error");
+      expect(state.error).toBe("network");
+      // Unavailable, never "not-found": the pre-payment check must not block on it.
+      expect(dir.resolve("test", "alice")).toEqual({ ok: false, reason: "network" });
+    });
+
+    test("a refused identity keeps the list held before", async () => {
+      let honest = true;
+      const clock = { t: 0 };
+      const { dir } = setup({
+        clock,
+        replies: [reply([rec("alice", U_A)]), reply([rec("alice", U_B)])],
+        status: (url) => honestStatus(url, honest ? {} : { viewing_key: "uviewtest1forged" }),
+      });
+      await dir.refresh("test");
+      honest = false;
+      clock.t += 1000;
+      await dir.refresh("test");
+      expect(dir.resolve("test", "alice")).toEqual({ ok: true, address: U_A });
+    });
+
+    test("mainnet moves on to its second server when the first one's identity is wrong", async () => {
+      const { dir } = setup({
+        replies: [reply([rec("bob", "u1real")])],
+        status: (url) =>
+          honestStatus(url, url === ZNS_NETWORKS.main.endpoints[0] ? { treasury_address: "u1forged" } : {}),
+      });
+      await dir.refresh("main");
+      expect(dir.resolve("main", "bob").ok).toBe(true);
+      expect(dir.state("main").server).toBe(ZNS_NETWORKS.main.endpoints[1]);
+    });
+
+    test("a failed identity request fails the download", async () => {
+      const { dir } = setup({ replies: [reply([rec("alice", U_A)])], status: () => new Error("timed out") });
+      expect((await dir.refresh("test")).phase).toBe("error");
+      expect(dir.resolve("test", "alice")).toEqual({ ok: false, reason: "network" });
+    });
+  });
+
   test("unknown chains are unsupported and never sent", async () => {
     const { dir, post } = setup({ replies: [reply([])] });
     expect(await dir.lookup("regtest", "alice")).toEqual({ ok: false, reason: "unsupported-chain" });
@@ -350,7 +432,7 @@ describe("privacy", () => {
   // leave are the one fixed request every user sends.
   test("resolving and reversing many names sends only the fixed body", async () => {
     const clock = { t: 0 };
-    const { dir, calls } = setup({ replies: [{ status: 200, body: TESTNET_REPLY }], clock });
+    const { dir, calls, statusCalls } = setup({ replies: [{ status: 200, body: TESTNET_REPLY }], clock });
     const names = [...TESTNET.map((r) => r.name), "alice", "nobody", "zzz", "a".repeat(32)];
     for (const name of names) {
       await dir.lookup("test", name);
@@ -362,6 +444,12 @@ describe("privacy", () => {
     for (const c of calls) {
       expect(c.body).toBe('{"jsonrpc":"2.0","id":1,"method":"resolve","params":{}}');
       expect(ZNS_NETWORKS.test.endpoints).toContain(c.url);
+      for (const name of names) expect(c.url + c.body).not.toContain(name);
+    }
+    // The identity check is the other fixed request, once per download.
+    expect(statusCalls.length).toBe(calls.length);
+    for (const c of statusCalls) {
+      expect(c.body).toBe('{"jsonrpc":"2.0","id":1,"method":"status","params":{}}');
       for (const name of names) expect(c.url + c.body).not.toContain(name);
     }
   });

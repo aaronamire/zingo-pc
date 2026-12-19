@@ -18,6 +18,10 @@
 // exactly these bytes, so the server learns nothing from the request itself.
 const RESOLVE_ALL_BODY = '{"jsonrpc":"2.0","id":1,"method":"resolve","params":{}}';
 
+// Asked next to every list download, also the same bytes for every user: the
+// server's own report of which registry it serves and whether it is synced.
+const STATUS_BODY = '{"jsonrpc":"2.0","id":1,"method":"status","params":{}}';
+
 // Fallback when the full list is over the server's response limit (-32008).
 // The pages are the same for every user too: fixed size, offsets from zero.
 const LIST_PAGE_SIZE = 500;
@@ -26,9 +30,27 @@ const listPageBody = (offset) =>
 const MAX_PAGES = 200;
 const RESPONSE_TOO_BIG = -32008;
 
+// The registry each network's servers must report serving: the viewing key and
+// treasury address published in the ZNS SDK (zcashme/zns-resolver,
+// sdk/rust/src/networks.rs at b5a1ccb7). A server reporting anything else is
+// not serving the ZNS registry, and its list is refused.
 const ZNS_NETWORKS = {
-  main: { endpoints: ["https://main.zcashnames.com", "https://light.zcash.me/zns-mainnet"], prefix: "u1" },
-  test: { endpoints: ["https://light.zcash.me/zns-testnet"], prefix: "utest1" },
+  main: {
+    endpoints: ["https://main.zcashnames.com", "https://light.zcash.me/zns-mainnet"],
+    prefix: "u1",
+    viewingKey:
+      "uview1209ld9y4fr2sel9q87kfjg7xm2sy53e3qf7dvcw3w8jwhhjpldl8z0vk0a6hveg4jk7xcn0rc9mr8yg77djfpc0uxrm5pqzt8q7ul4w0nvs3x5q9vmk9nm2crywtqaealek4mp47ur7ywu7g4g4xcdlwv6gnqzvu5panv5je2ps6rxmx4856unlt5wde8fpz8uhrqchmwhn2j252h3cyx5phad877xezerm6ex8l5kcfjw02ll7m0nspfufamh3ae9ea48395elptspnv6vvc70j2gcjrdze9syt8kpr2kc67flvg8687thdkpha7lpt9r4p9wjty90q2v2yjanqsr2zrecrqs7lfx9cpkmshf7jyh2vvwfqnyzwtpuy7p72hm2mjhperdafvm9u5rwa6s6urcy0uw30f687e3jnmas45qfqtwyz39kf6kxklfrdn7t4hkz56jegmlr8s8hwmt9wa8vz8zlmm76lrmzyj82nzpeqfu572njq",
+    treasury:
+      "u1f68wxdxsrswjl04kcc397a9ljedg88rl8dgazrk8l9v8jx6t3gqsktvqyvmc3ypgf4pum03q4ftvy5s0fe803nrxm8kw6dgzlvnv83nv",
+  },
+  test: {
+    endpoints: ["https://light.zcash.me/zns-testnet"],
+    prefix: "utest1",
+    viewingKey:
+      "uviewtest1gkq78nsemsvs4qekadrv6qlqdmvcv2cct8k3c8cwycedpk90p8rtkx24qe8q73gg2ark8crqmmaavrerf7cxu0sp50an54crmeaalfxl72aetxnr89ksad4lvxzmnkyejhhwn65euzamt9wsukgfemeayhcesreasarmq600lfeju3qenh05e5e5cz6nhhsw3cfdcd3d08d0nxswxmkkxl2fq0hzv6t5dm3ftnz4y76236a49v3us4uq2tlsewf86tjtfwm6kue348me04rm7dw6uawv8myw7t5tyx2t453clhjz5f55lvh7hnvr8g8zt8lf4sy5rzq23ntp7g5ly6kyz2nkwfek06llhjtuz2fft9rg6cuuwg4n7299vajnmq6swg3sf563r0jjzuwuvfpjhmfmydar9dcu3fkuawt6u8qu08vhg5mthrcggrjuhht6f0perh0tqmdfrtgzvhjymay7h9ymvfxgd4r56uz6zrsf5gnvw5jy",
+    treasury:
+      "utest1tquw9k9qlsphhf30tau2qh758vfvf7xkvjea3rlc5mj4cjscgzfzgjeafjnl7r8tvv0akq3v2ze5q0azf4lnd4vf7kusrfensdsrr7tsgruvuqk0dv0hepnrk0pzgz3fj0mxc0lr29yf65nkwvw74gzep4792rkqa769lxl0sua09s0r",
+  },
 };
 
 // The shape the mint accepts (the server's own rule).
@@ -170,6 +192,10 @@ function createZnsDirectory({ post, now = Date.now, networks = ZNS_NETWORKS, onC
       skipped: e.list ? e.list.skipped : 0,
       fetchedAt: e.list ? e.list.fetchedAt : null,
       bytes: e.list ? e.list.bytes : 0,
+      // The list came from a server that reported the published registry and
+      // was synced to this height. (Every list held has passed that check.)
+      syncedHeight: e.list ? e.list.syncedHeight : null,
+      server: e.list ? e.list.url : null,
       error: e.error,
       errorDetail: e.errorDetail,
     };
@@ -198,8 +224,29 @@ function createZnsDirectory({ post, now = Date.now, networks = ZNS_NETWORKS, onC
     return reply.body;
   }
 
-  async function downloadFrom(url, deadline) {
+  /**
+   * The server's report of what it serves. Refuses a server that names
+   * another registry, or that says it is not synced: a list from it could
+   * miss a name's latest move, and the pre-payment check relies on the list.
+   */
+  async function checkIdentity(url, net, timeoutMs) {
+    const result = rpcResult(await postOk(url, STATUS_BODY, timeoutMs));
+    if (!result || result.viewing_key !== net.viewingKey || result.treasury_address !== net.treasury) {
+      throw new ZnsReplyError("server does not report the published ZNS registry");
+    }
+    if (result.synced !== true) throw new ZnsReplyError("server reports it is not synced");
+    return { syncedHeight: typeof result.synced_height === "number" ? result.synced_height : null };
+  }
+
+  async function downloadFrom(url, net, deadline) {
     const left = () => Math.max(1, deadline - now());
+    // Asked side by side, so the check costs no extra round trip. The list is
+    // used only once the check has passed.
+    const [identity, list] = await Promise.all([checkIdentity(url, net, left()), downloadListFrom(url, left)]);
+    return { ...list, ...identity };
+  }
+
+  async function downloadListFrom(url, left) {
     const text = await postOk(url, RESOLVE_ALL_BODY, left());
     try {
       return { records: rpcResult(text), bytes: text.length };
@@ -232,8 +279,8 @@ function createZnsDirectory({ post, now = Date.now, networks = ZNS_NETWORKS, onC
       // first endpoint cannot use it all and leave the next one untried.
       const share = (deadline - now()) / (net.endpoints.length - i);
       try {
-        const { records, bytes } = await downloadFrom(url, now() + share);
-        return { ...buildIndex(records, net.prefix), bytes, url };
+        const { records, bytes, syncedHeight } = await downloadFrom(url, net, now() + share);
+        return { ...buildIndex(records, net.prefix), bytes, url, syncedHeight };
       } catch (e) {
         lastError = e;
         // A refusal by the transport is the same for every endpoint.
@@ -269,6 +316,8 @@ function createZnsDirectory({ post, now = Date.now, networks = ZNS_NETWORKS, onC
           bytes: got.bytes,
           count: got.byName.size,
           skipped: got.skipped,
+          syncedHeight: got.syncedHeight,
+          url: got.url,
         };
         e.phase = "ready";
         e.error = null;
@@ -362,6 +411,7 @@ function createZnsDirectory({ post, now = Date.now, networks = ZNS_NETWORKS, onC
 module.exports = {
   createZnsDirectory,
   RESOLVE_ALL_BODY,
+  STATUS_BODY,
   listPageBody,
   ZNS_NETWORKS,
   TYPING_MAX_AGE_MS,
