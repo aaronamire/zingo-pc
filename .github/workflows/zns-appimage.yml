@@ -1,12 +1,15 @@
 # Builds a Linux x64 AppImage of this fork's feat/zns-over-mixnet branch, so a
 # Build Weekend judge can run "Private Names for Zingo" without building
 # zingolib and nym-proxy (about 45 minutes). Same build as upstream's
-# electron.yml Linux job, minus signing and publishing. Started by hand.
+# electron.yml Linux job, minus signing and publishing. Runs when a tag
+# "private-names-appimage-*" is pushed (manual dispatch needs the default branch).
 # The SwapKit key is absent, so swaps are disabled in this build; nothing in
 # the Private Names feature uses them.
 name: Private Names AppImage
 
 on:
+  push:
+    tags: ["private-names-appimage-*"]
   workflow_dispatch:
 
 jobs:
