@@ -299,10 +299,7 @@ class MenuBuilder {
       submenu: [
         // On macOS this one sits in the application menu, where the system puts it.
         ...(withOpen
-          ? [
-              { label: L("open-settings"), accelerator: "CommandOrControl+,", click: send("opensettings") },
-              { type: "separator" },
-            ]
+          ? [{ label: L("open-settings"), accelerator: "CommandOrControl+,", click: send("opensettings") }, { type: "separator" }]
           : []),
         { label: L("currency"), click: send("fiatcurrency") },
         { label: L("language"), click: send("language") },
@@ -426,7 +423,14 @@ class MenuBuilder {
       ],
     };
 
-    return [subMenuAbout, subMenuEdit, this.walletMenu(), this.settingsMenu(false), subMenuWindow, this.helpMenu()];
+    return [
+      subMenuAbout,
+      subMenuEdit,
+      this.walletMenu(),
+      this.settingsMenu(false),
+      subMenuWindow,
+      this.helpMenu(),
+    ];
   }
 
   buildDefaultTemplate() {
@@ -1582,7 +1586,11 @@ for (const method of _NATIVE_NO_PARAM_METHODS) {
 }
 
 // Sync no-param methods (also routed to main — become async over IPC)
-for (const method of ["deinitialize", "get_developer_donation_address", "get_zennies_for_zingo_donation_address"]) {
+for (const method of [
+  "deinitialize",
+  "get_developer_donation_address",
+  "get_zennies_for_zingo_donation_address",
+]) {
   ipcMain.handle(`native:${method}`, () => requireNative(method)[method]());
 }
 
@@ -1639,7 +1647,9 @@ ipcMain.handle("native:get_lightd_info_server", (_e, server_uri) =>
   requireNative("get_lightd_info_server").get_lightd_info_server(server_uri),
 );
 ipcMain.handle("native:parse_address", (_e, address) => requireNative("parse_address").parse_address(address));
-ipcMain.handle("native:check_my_address", (_e, address) => requireNative("check_my_address").check_my_address(address));
+ipcMain.handle("native:check_my_address", (_e, address) =>
+  requireNative("check_my_address").check_my_address(address),
+);
 ipcMain.handle("native:parse_ufvk", (_e, ufvk) => requireNative("parse_ufvk").parse_ufvk(ufvk));
 ipcMain.handle("native:get_messages", (_e, address) => requireNative("get_messages").get_messages(address));
 ipcMain.handle("native:zec_price_over_mixnet", async () => {
