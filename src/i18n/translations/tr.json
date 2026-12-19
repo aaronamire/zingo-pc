@@ -1439,6 +1439,35 @@
     "button": "Yedekle"
   },
   "verify": "Doğrula",
+  "znsclaim": {
+    "open": "Ad al",
+    "title": "Bu adres için bir Zcash Name alın",
+    "intro": "Böylece size bu uzun adres yerine ad.zec olarak ödeme yapılabilir. Ad, bu cüzdandan ZNS hazinesine ödeme yapılarak kaydedilir; ödeme gitmeden önce Gönder ekranında onu incelersiniz.",
+    "name-label": "Ad",
+    "term-label": "Süre",
+    "term": {
+      "1y": "1 yıl",
+      "2y": "2 yıl",
+      "5y": "5 yıl",
+      "forever": "Süresiz"
+    },
+    "checking": "Ad listesi bu bilgisayarda kontrol ediliyor...",
+    "free": "{{name}} boşta.",
+    "taken": "Bu ad başkasına ait.",
+    "yours": "Bu ad zaten bu adrese yönlendiriyor.",
+    "problem": {
+      "invalid-name": "1 ile 62 arası küçük harf ve rakam kullanın.",
+      "not-unified": "Adlar yalnızca birleşik adrese yönlendirebilir.",
+      "wrong-chain": "Bu adres cüzdanın ağında değil.",
+      "memo-too-long": "Bu ad ve adres tek bir nota sığmıyor."
+    },
+    "no-price": "Fiyat bilinmiyor: ZEC fiyatı Nym üzerinden gelir ve henüz gelmedi",
+    "price-note": "Fiyat değişimi için %{{margin}} içerir. ZNS mint fazla ödemeyi tutar. Ad alınmışsa veya ayrılmışsa ya da ödeme yetersizse, ödemeyi {{fee}} {{currency}} düşerek iade eder.",
+    "send-busy": "Gönder ekranında devam eden bir ödeme var. Önce gönderin veya temizleyin.",
+    "no-treasury": "Bu ağda ad alınamaz.",
+    "review": "Gönder'de incele",
+    "privacy": "Buraya yazmak hiçbir şey göndermez: ad, Nym üzerinden zaten indirilmiş listeyle kontrol edilir. Adı yalnızca kayıt ödemesinin kendisi, yalnızca ZNS mint'e gösterir."
+  },
   "znsfailure": {
     "loading": "İsimler gizli olarak yükleniyor...",
     "mixnet-not-ready": "İsimler için Nym mixnet gerekiyor, hâlâ bağlanıyor.",

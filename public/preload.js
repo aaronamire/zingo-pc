@@ -167,6 +167,7 @@ const ALLOWED_INVOKE = new Set([
   "zns:reverse",
   "zns:state",
   "zns:warm",
+  "zns:treasury",
   "servers:fetchList",
   "save-png",
   "mixnet:enable",
