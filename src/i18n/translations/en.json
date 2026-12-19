@@ -1440,6 +1440,8 @@
   },
   "verify": "Verify",
   "znsclaim": {
+    "history-hint": "Anyone can register a name that points at an address. It does not prove who owns it.",
+    "history-not-proof": "not proof of identity",
     "open": "Get a name",
     "title": "Get a Zcash Name for this address",
     "intro": "People can then pay you as name.zec instead of this long address. The name is registered by paying the ZNS treasury from this wallet; you review the payment in Send before it goes.",

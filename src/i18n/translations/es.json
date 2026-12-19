@@ -1440,6 +1440,8 @@
   },
   "verify": "Verificar",
   "znsclaim": {
+    "history-hint": "Cualquiera puede registrar un nombre que apunte a una dirección. No prueba quién es su dueño.",
+    "history-not-proof": "no prueba la identidad",
     "open": "Obtener un nombre",
     "title": "Obtén un Zcash Name para esta dirección",
     "intro": "Así podrán pagarte como nombre.zec en lugar de esta dirección larga. El nombre se registra pagando a la tesorería de ZNS desde esta billetera; revisas el pago en Enviar antes de que salga.",

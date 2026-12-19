@@ -334,9 +334,9 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
             <DetailRow
               label="ZNS"
               value={
-                <span title="Anyone can register a name that points at an address. It does not prove who owns it.">
+                <span title={t("znsclaim.history-hint")}>
                   {znsNames.map((n) => `${n}.zec`).join(", ")}
-                  <span style={{ opacity: 0.7 }}> · not proof of identity</span>
+                  <span style={{ opacity: 0.7 }}>{` · ${t("znsclaim.history-not-proof")}`}</span>
                 </span>
               }
             />

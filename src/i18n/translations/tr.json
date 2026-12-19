@@ -1440,6 +1440,8 @@
   },
   "verify": "Doğrula",
   "znsclaim": {
+    "history-hint": "Herkes bir adrese yönlendiren bir ad kaydedebilir. Bu, adresin kime ait olduğunu kanıtlamaz.",
+    "history-not-proof": "kimlik kanıtı değildir",
     "open": "Ad al",
     "title": "Bu adres için bir Zcash Name alın",
     "intro": "Böylece size bu uzun adres yerine ad.zec olarak ödeme yapılabilir. Ad, bu cüzdandan ZNS hazinesine ödeme yapılarak kaydedilir; ödeme gitmeden önce Gönder ekranında onu incelersiniz.",

@@ -1440,6 +1440,8 @@
   },
   "verify": "Verificar",
   "znsclaim": {
+    "history-hint": "Qualquer pessoa pode registrar um nome que aponte para um endereço. Isso não prova quem é o dono.",
+    "history-not-proof": "não prova identidade",
     "open": "Obter um nome",
     "title": "Obtenha um Zcash Name para este endereço",
     "intro": "Assim podem pagar a você como nome.zec em vez deste endereço longo. O nome é registrado pagando à tesouraria do ZNS a partir desta carteira; você revisa o pagamento em Enviar antes de ele sair.",
