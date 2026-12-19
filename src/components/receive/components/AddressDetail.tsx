@@ -15,6 +15,7 @@ import Button from "../../ui/Button";
 import TextField from "../../ui/TextField";
 import { showSnackbar } from "../../ui/Snackbar";
 import PaymentRequestModal from "./PaymentRequestModal";
+import ClaimNameModal from "./ClaimNameModal";
 
 export type AddressKind = "unified" | "transparent" | "swaps";
 
@@ -69,6 +70,7 @@ const AddressDetail: React.FC<AddressDetailProps> = ({
   } = useContext(ContextApp);
   const { copied, copy } = useCopy(1500);
   const [paymentRequestOpen, setPaymentRequestOpen] = useState<boolean>(false);
+  const [claimNameOpen, setClaimNameOpen] = useState<boolean>(false);
   const [tagDraft, setTagDraft] = useState<string | null>(null);
   // This address's own canvas: looked up in the document, the first canvas on
   // the screen was saved whichever address was open.
@@ -195,6 +197,11 @@ const AddressDetail: React.FC<AddressDetailProps> = ({
                 {t("receive.request-payment")}
               </Button>
             )}
+            {kind === "unified" && !regtest && (
+              <Button variant="secondary" onClick={() => setClaimNameOpen(true)}>
+                {t("znsclaim.open")}
+              </Button>
+            )}
             {!!swap?.onView && (
               <Button variant="secondary" icon={ArrowLeftRightIcon} onClick={swap.onView}>
                 {t("receive.view-swap")}
@@ -227,6 +234,14 @@ const AddressDetail: React.FC<AddressDetailProps> = ({
           currencyName={currencyName}
           modalIsOpen={paymentRequestOpen}
           closeModal={() => setPaymentRequestOpen(false)}
+        />
+      )}
+      {claimNameOpen && (
+        <ClaimNameModal
+          address={address}
+          currencyName={currencyName}
+          modalIsOpen={claimNameOpen}
+          closeModal={() => setClaimNameOpen(false)}
         />
       )}
     </Card>

@@ -88,6 +88,7 @@ export function get_total_memobytes_to_address(): Promise<string>;
 export function get_total_value_to_address(): Promise<string>;
 export function get_total_spends_to_address(): Promise<string>;
 export function zec_price_over_mixnet(): Promise<string>;
+export function mixnet_post_json(url: string, jsonBody: string, timeoutMs: number): Promise<string>;
 export function set_nym_cache_dir(path: string): boolean;
 export function network_status(): Promise<string>;
 export function set_mixnet(on: boolean): Promise<string>;

@@ -13,6 +13,8 @@ import { formatMonth } from "../../utils/dates";
 import { swapRecordSearchText, valueTransferSearchText } from "./historySearchText";
 import { ContextApp } from "../../context/ContextAppState";
 import { addressNames } from "../addressBook/AddressbookImpl";
+import { useZnsNames } from "./useZnsNames";
+import { znsHistoryLabel } from "../../utils/zns";
 import { useSwapRecords, useValueTransfersWithSwaps } from "../../context/ContextSwapService";
 import { swapGroupOf, swapTxidIndex } from "../../swap";
 import SwapDetailModal from "../swap/SwapDetailModal";
@@ -71,7 +73,7 @@ function toItems(vts: ValueTransferClass[]): TransferItem[] {
 const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
   const { t, language } = useI18n();
   const navigate = useNavigate();
-  const { valueTransfers, info, addressBook, fetchError, removeSwapRecord } = useContext(ContextApp);
+  const { valueTransfers, info, addressBook, fetchError, removeSwapRecord, currentWallet } = useContext(ContextApp);
 
   const [query, setQuery] = useState<string>("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -87,6 +89,7 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
   const freshTxids = useFreshTxids("history");
   const mergedValueTransfers = useValueTransfersWithSwaps(valueTransfers);
   const contactOf = useMemo(() => addressNames(addressBook), [addressBook]);
+  const znsNamesOf = useZnsNames(currentWallet?.chain_name, mergedValueTransfers);
 
   const hasSwaps = swapRecords.length > 0;
   const grouping = hasSwaps && groupBySwap;
@@ -103,10 +106,11 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
   const searchTexts = useMemo(() => {
     return mergedValueTransfers.map((vt: ValueTransferClass) => {
       const record = vt.swapRecordId ? swapsById.get(vt.swapRecordId) : undefined;
-      const own = valueTransferSearchText(vt, vt.address ? contactOf.get(vt.address) : undefined);
+      const names = vt.address ? [contactOf.get(vt.address), ...(znsNamesOf.get(vt.address) ?? [])] : [];
+      const own = valueTransferSearchText(vt, names.filter(Boolean).join(" ") || undefined);
       return record ? `${own} ${swapRecordSearchText(record)}` : own;
     });
-  }, [mergedValueTransfers, contactOf, swapsById]);
+  }, [mergedValueTransfers, contactOf, znsNamesOf, swapsById]);
 
   // Searched and filtered before the page is cut, so both reach the whole
   // history rather than the rows already loaded.
@@ -197,6 +201,7 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
         key={item.key}
         item={item}
         contact={item.vt.address ? contactOf.get(item.vt.address) : undefined}
+        znsLabel={item.vt.address ? znsHistoryLabel(znsNamesOf.get(item.vt.address)) : undefined}
         active={item.key === openKey}
         onOpen={() => {
           setSwapDetail(false);
@@ -324,6 +329,7 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
           move={move}
           onClose={close}
           contactOf={contactOf}
+          znsNamesOf={znsNamesOf}
         />
       )}
     </Screen>

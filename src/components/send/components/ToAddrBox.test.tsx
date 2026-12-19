@@ -1,4 +1,5 @@
 import React from "react";
+import type { ZnsFailure, ZnsResolveResult } from "../../../utils/zns";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { render } from "../../../test-utils";
 import ToAddrBox from "./ToAddrBox";
@@ -7,12 +8,10 @@ import { ToAddrClass, ServerChainNameEnum, AddressBookEntryClass, AddressKindEnu
 jest.mock("../../../electronBridge");
 
 // Provide a controllable ZNS resolver — `mock` prefix avoids jest hoist restriction.
-let mockResolveImpl: (
-  alias: string,
-  chain: string,
-) => Promise<
-  { ok: true; address: string } | { ok: false; reason: "not-found" | "network" | "unsupported-chain" | "invalid-name" }
-> = async () => ({ ok: false, reason: "not-found" });
+let mockResolveImpl: (alias: string, chain: string) => Promise<ZnsResolveResult> = async () => ({
+  ok: false,
+  reason: "not-found",
+});
 jest.mock("../../../utils/zns", () => {
   const actual = jest.requireActual("../../../utils/zns");
   return {
@@ -204,12 +203,21 @@ describe("ToAddrBox", () => {
     expect(screen.queryByText(/isn’t a Zcash address/)).not.toBeInTheDocument();
   });
 
-  it("Tests that a lookup the resolver did not answer says it failed", async () => {
-    mockResolveImpl = async () => ({ ok: false, reason: "network" });
-    render(<ToAddrBox {...makeProps()} />);
-    typeName("down.zcash");
-    expect(await screen.findByText(/Could not look the name up/i, {}, { timeout: 2000 })).toBeInTheDocument();
-  });
+  it.each([
+    ["network", /Could not load names right now/i],
+    ["loading", /Loading names privately/i],
+    ["mixnet-not-ready", /Names need the Nym mixnet, which is still connecting/i],
+    ["mixnet-off", /Names are unavailable while the Nym mixnet is off/i],
+  ] as [ZnsFailure, RegExp][])(
+    "Tests that an unavailable name list (%s) says why, never 'no one has this name'",
+    async (reason, text) => {
+      mockResolveImpl = async () => ({ ok: false, reason });
+      render(<ToAddrBox {...makeProps()} />);
+      typeName("down.zcash");
+      expect(await screen.findByText(text, {}, { timeout: 2000 })).toBeInTheDocument();
+      expect(screen.queryByText(/No one has this name yet/i)).not.toBeInTheDocument();
+    },
+  );
 
   it("Tests that a found name goes into the field only when the user picks it", async () => {
     mockResolveImpl = async () => ({ ok: true, address: "u1resolved" });

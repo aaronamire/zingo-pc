@@ -98,6 +98,8 @@ type TransferRowProps = {
   item: TransferItem;
   /** The contact the address is saved as. */
   contact?: string;
+  /** The ZNS names on the address, as `znsHistoryLabel` writes them. A contact wins over it. */
+  znsLabel?: string;
   /** Opens the transfer's detail; without it the row is only read. */
   onOpen?: () => void;
   /** The row whose detail is open. */
@@ -109,7 +111,15 @@ type TransferRowProps = {
 };
 
 /** A transfer in the Dashboard's list and in History, swaps included. */
-const TransferRow = ({ item, contact, onOpen, active = false, swapAsset, fresh = false }: TransferRowProps) => {
+const TransferRow = ({
+  item,
+  contact,
+  znsLabel,
+  onOpen,
+  active = false,
+  swapAsset,
+  fresh = false,
+}: TransferRowProps) => {
   const { t, language } = useI18n();
   const { hide } = useDiscreet();
   const { info, fiat } = useContext(ContextApp);
@@ -136,7 +146,9 @@ const TransferRow = ({ item, contact, onOpen, active = false, swapAsset, fresh =
       ? t("history.recipients", { n: item.recipients.length })
       : (contact ??
         (vt.address
-          ? shorten(vt.address)
+          ? znsLabel
+            ? `${znsLabel} · ${shorten(vt.address)}`
+            : shorten(vt.address)
           : vt.type === ValueTransferKindEnum.shield || vt.type === ValueTransferKindEnum.migration
             ? t("history.internal-move")
             : shorten(vt.txid)));

@@ -164,6 +164,7 @@ fn main(mut cx: ModuleContext) -> NeonResult<()> {
     cx.export_function("get_total_value_to_address", get_total_value_to_address)?;
     cx.export_function("get_total_spends_to_address", get_total_spends_to_address)?;
     cx.export_function("zec_price_over_mixnet", zec_price_over_mixnet)?;
+    cx.export_function("mixnet_post_json", mixnet_post_json)?;
     cx.export_function("network_status", network_status)?;
     cx.export_function("set_mixnet", set_mixnet)?;
     cx.export_function("restart_mixnet", restart_mixnet)?;
@@ -2522,6 +2523,48 @@ fn zec_price_over_mixnet(mut cx: FunctionContext) -> JsResult<JsPromise> {
                 }
             })
         })
+    })
+}
+
+// POSTs a JSON body through a fresh Nym exit and returns
+// { status, body, rtt_ms }. Electron main calls it only for the hardcoded
+// Zcash Names hosts; it is not in the preload allowlist, so the renderer
+// cannot reach it.
+//
+// The client lock is held only to take an owned copy of the session's network
+// access. The request runs after it is released, so a slow mixnet reply never
+// holds up a send, a sync or a save waiting for the write lock.
+fn mixnet_post_json(mut cx: FunctionContext) -> JsResult<JsPromise> {
+    let url = cx.argument::<JsString>(0)?.value(&mut cx);
+    let body = cx.argument::<JsString>(1)?.value(&mut cx);
+    let timeout_ms = cx.argument::<JsNumber>(2)?.value(&mut cx) as u64;
+    spawn_promise(&mut cx, move || -> Result<String, ZingolibError> {
+        let uri = url
+            .parse::<http::Uri>()
+            .map_err(|e| ZingolibError::Read(format!("url: {e}")))?;
+        let access = with_initialized_lightclient_read(|lightclient| {
+            lightclient
+                .mixnet_access()
+                .map_err(|e| ZingolibError::Read(cause_chain(&e)))
+        })?;
+        let started = std::time::Instant::now();
+        let reply = with_panic_guard(std::panic::AssertUnwindSafe(move || {
+            RT.block_on(access.post_json(
+                uri,
+                body,
+                std::time::Duration::from_millis(timeout_ms),
+                zl_netutils::uplink::POST_BODY_LIMIT_MAX,
+            ))
+            .map_err(|e| ZingolibError::Read(cause_chain(&e)))
+        }))?;
+        let text = String::from_utf8(reply.body.to_vec())
+            .map_err(|e| ZingolibError::Read(format!("reply is not UTF-8: {e}")))?;
+        Ok(serde_json::json!({
+            "status": reply.status.as_u16(),
+            "body": text,
+            "rtt_ms": started.elapsed().as_millis() as u64,
+        })
+        .to_string())
     })
 }
 

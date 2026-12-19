@@ -395,11 +395,17 @@ describe("AddressBook", () => {
     expect(await screen.findByText("ZNS name not found")).toBeInTheDocument();
   });
 
-  it("shows 'ZNS lookup failed' when network fails", async () => {
-    mockResolveImpl = async () => ({ ok: false, reason: "network" });
+  it.each([
+    ["network", "Could not load names right now. Try again in a moment."],
+    ["loading", "Loading names privately..."],
+    ["mixnet-not-ready", "Names need the Nym mixnet, which is still connecting."],
+    ["mixnet-off", "Names are unavailable while the Nym mixnet is off."],
+  ])("says why when the name list is unavailable (%s), never 'not found'", async (reason, text) => {
+    mockResolveImpl = async () => ({ ok: false, reason });
     render(<AddressBook {...baseProps} />);
     fireEvent.change(screen.getByRole("textbox", { name: /address/i }), { target: { value: "down.zcash" } });
-    expect(await screen.findByText("ZNS lookup failed")).toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText("ZNS name not found")).not.toBeInTheDocument();
   });
 
   it("shows 'ZNS is not available on this network' when chain is unsupported", async () => {

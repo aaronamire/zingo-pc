@@ -64,6 +64,7 @@ const fs = require("fs");
 const settings = require("electron-settings");
 const storage = require("electron-json-storage");
 const { createServerRegistry } = require("./serverRegistry");
+const { createZnsDirectory, ZNS_NETWORKS, PAYMENT_MAX_AGE_MS, TYPING_MAX_AGE_MS } = require("./znsDirectory");
 const { createJournal } = require("./mixnetDoctor");
 const { isOpenablePaymentUri } = require("./paymentUri");
 const { SWAP_FILE_SUFFIX, mergeSwapRecords } = require("./swapImport");
@@ -916,49 +917,108 @@ ipcMain.handle("servers:fetchList", async (_e, chain) => {
   return servers ? { ok: true, servers } : { ok: false };
 });
 
-// Zcash Names Service (ZNS) resolver.
-// Lives in the main process for three reasons that all apply on every platform:
-//   1. The renderer's CSP `connect-src 'self'` blocks fetch() to external hosts.
-//   2. CORS from a file:// origin breaks cross-origin requests.
-//   3. MAS / Flatpak sandboxes grant network access at the app level — main is
-//      the natural place to consume it.
-// The SDK auto-handles endpoint selection and the ZIP-321 protocol details.
-// Clients are cached per chain so we don't reconstruct on every keystroke.
-const ZNS_RESOLVE_TIMEOUT_MS = 5000;
-const znsClients = new Map();
-function getZnsClient(chain) {
-  if (znsClients.has(chain)) return znsClients.get(chain);
-  const network = chain === "main" ? "mainnet" : chain === "test" ? "testnet" : null;
-  if (!network) return null;
-  const { ZNS } = require("zcashname-sdk");
-  const client = new ZNS({ network });
-  znsClients.set(chain, client);
-  return client;
+// Zcash Names Service (ZNS), answered on this machine (public/znsDirectory.js).
+//
+// The whole public name list is downloaded over the Nym mixnet with one fixed
+// request, and every lookup is answered from it here. The ZNS server never
+// sees a name, an address or this machine's IP. With the mixnet off or not
+// ready, names are unavailable: there is no clearnet path to fall back to.
+//
+// Lives in main because the renderer's CSP forbids external connects, and so
+// that the POST stays out of the renderer's reach (see mixnetPost).
+
+// The only URLs mixnetPost will send to.
+const ZNS_POST_HOSTS = new Set(Object.values(ZNS_NETWORKS).flatMap((n) => n.endpoints));
+// The first download over Nym can take a while: a fresh exit per request,
+// then the reply through the mixnet. Measured in PROGRESS.md.
+const ZNS_DOWNLOAD_TIMEOUT_MS = 45_000;
+// Before a payment to a saved name the list must be this fresh, and getting
+// it may take this long before the send goes ahead with "could not check".
+const ZNS_PAYMENT_TIMEOUT_MS = 30_000;
+// Background refresh while the wallet is open and the mixnet ready: every
+// few minutes, at a random point, so refreshes do not line up across users.
+const ZNS_REFRESH_BASE_MS = 3 * 60 * 1000;
+const ZNS_REFRESH_JITTER_MS = 90 * 1000;
+
+// Timing of recent downloads, for the evidence and the doctor. No names in it.
+const znsStats = [];
+const ZNS_STATS_KEPT = 50;
+function noteZnsDownload(entry) {
+  znsStats.push(entry);
+  if (znsStats.length > ZNS_STATS_KEPT) znsStats.shift();
 }
 
-ipcMain.handle("zns:resolve", async (_e, name, chain) => {
-  if (typeof name !== "string" || !/^[a-z0-9]{1,62}$/.test(name)) {
-    return { ok: false, reason: "invalid-name" };
-  }
-  const client = getZnsClient(chain);
-  if (!client) return { ok: false, reason: "unsupported-chain" };
-  // The SDK's fetch takes no abort signal: the deadline stops the wait, not the request.
-  let timer;
+const refusal = (reason, message) => Object.assign(new Error(message), { reason });
+
+/**
+ * POST a fixed JSON body to a ZNS endpoint over the Nym mixnet, or refuse.
+ * Only main calls this, and only for the hardcoded ZNS hosts. The native
+ * method behind it is not in the preload allowlist.
+ */
+async function mixnetPost(url, body, timeoutMs) {
+  if (!ZNS_POST_HOSTS.has(url)) throw refusal("network", `mixnetPost refuses ${url}`);
+  if (mixnet.intent === "off") throw refusal("mixnet-off", "the mixnet is switched off");
+  if (mixnet.snapshot.mode !== "ready") throw refusal("mixnet-not-ready", "the mixnet is not ready");
+  let raw;
+  const started = Date.now();
   try {
-    const reg = await Promise.race([
-      client.resolveName(name),
-      new Promise((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("ZNS resolve timed out")), ZNS_RESOLVE_TIMEOUT_MS);
-      }),
-    ]);
-    if (!reg || typeof reg.address !== "string") return { ok: false, reason: "not-found" };
-    return { ok: true, address: reg.address };
-  } catch {
-    return { ok: false, reason: "network" };
-  } finally {
-    clearTimeout(timer);
+    raw = await requireNative("mixnet_post_json").mixnet_post_json(url, body, timeoutMs);
+  } catch (e) {
+    const message = e && e.message ? e.message : String(e);
+    noteZnsDownload({ at: Date.now(), ms: Date.now() - started, ok: false });
+    // zingolib refuses on its own with the mixnet off or the wallet offline.
+    throw refusal(/mixnet off|offline|sender/i.test(message) ? "mixnet-not-ready" : "network", message);
   }
+  const reply = JSON.parse(raw);
+  noteZnsDownload({ at: Date.now(), ms: reply.rtt_ms, ok: true, bytes: reply.body.length, status: reply.status });
+  return { status: reply.status, body: reply.body };
+}
+
+const znsDirectory = createZnsDirectory({
+  post: mixnetPost,
+  onChange: (chain, state) => {
+    console.log(
+      `[zns] ${chain}: ${state.phase} ${state.count} names ${state.bytes} bytes${state.error ? ` (${state.error}: ${state.errorDetail})` : ""}`,
+    );
+  },
 });
+
+// After a failed download the next try waits this long, doubling each time up
+// to the normal refresh cycle, so a mixnet that carries nothing is not asked
+// again on every 5 s status poll.
+const ZNS_RETRY_FIRST_MS = 15_000;
+// Per chain, so a switch from testnet to mainnet refreshes the new chain's
+// list at once instead of waiting out the other chain's schedule.
+const znsSchedule = new Map(); // chain -> { nextAt, retryMs }
+function warmZns(chain) {
+  if (!ZNS_NETWORKS[chain] || mixnet.snapshot.mode !== "ready") return;
+  const plan = znsSchedule.get(chain) ?? { nextAt: 0, retryMs: ZNS_RETRY_FIRST_MS };
+  znsSchedule.set(chain, plan);
+  if (Date.now() < plan.nextAt) return;
+  plan.nextAt = Date.now() + ZNS_REFRESH_BASE_MS + Math.floor(Math.random() * ZNS_REFRESH_JITTER_MS);
+  znsDirectory.refresh(chain, { timeoutMs: ZNS_DOWNLOAD_TIMEOUT_MS }).then((state) => {
+    if (state.phase === "ready") {
+      plan.retryMs = ZNS_RETRY_FIRST_MS;
+      return;
+    }
+    plan.nextAt = Date.now() + plan.retryMs;
+    plan.retryMs = Math.min(plan.retryMs * 2, ZNS_REFRESH_BASE_MS);
+  });
+}
+
+ipcMain.handle("zns:resolve", async (_e, name, chain, opts) => {
+  const beforePayment = !!(opts && opts.beforePayment);
+  return znsDirectory.lookup(chain, name, {
+    maxAgeMs: beforePayment ? PAYMENT_MAX_AGE_MS : TYPING_MAX_AGE_MS,
+    timeoutMs: beforePayment ? ZNS_PAYMENT_TIMEOUT_MS : ZNS_DOWNLOAD_TIMEOUT_MS,
+  });
+});
+ipcMain.handle("zns:reverse", (_e, chain, addresses) => znsDirectory.reverse(chain, addresses));
+ipcMain.handle("zns:state", (_e, chain) => ({ ...znsDirectory.state(chain), recent: znsStats.slice() }));
+ipcMain.handle("zns:warm", (_e, chain) => warmZns(chain));
+// The treasury a name claim is paid to: the published one, which every list
+// download also checks the server reports. A constant, so nothing is sent.
+ipcMain.handle("zns:treasury", (_e, chain) => (ZNS_NETWORKS[chain] ? ZNS_NETWORKS[chain].treasury : null));
 
 ipcMain.handle("loadSettings", async () => {
   const all = settings.getSync("all");
@@ -1716,6 +1776,11 @@ ipcMain.handle("mixnet:get-status", async () => (await refreshMixnet()).snapshot
 
 async function setMixnet(on) {
   mixnet.intent = on ? "on" : "off";
+  if (!on) {
+    // Names are unavailable while the mixnet is off, and say so.
+    znsDirectory.clear();
+    znsSchedule.clear();
+  }
   noteMixnet("info", "intent", on ? "turned on" : "turned off for this session");
   try {
     await requireNative("set_mixnet").set_mixnet(on);

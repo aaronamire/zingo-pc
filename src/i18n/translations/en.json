@@ -1475,5 +1475,45 @@
   "seednotice": {
     "button": "Back up"
   },
-  "verify": "Verify"
+  "verify": "Verify",
+  "znsclaim": {
+    "history-hint": "Anyone can register a name that points at an address. It does not prove who owns it.",
+    "history-not-proof": "not proof of identity",
+    "open": "Get a name",
+    "title": "Get a Zcash Name for this address",
+    "intro": "People can then pay you as name.zec instead of this long address. The name is registered by paying the ZNS treasury from this wallet; you review the payment in Send before it goes.",
+    "name-label": "Name",
+    "term-label": "How long",
+    "term": {
+      "1y": "1 year",
+      "2y": "2 years",
+      "5y": "5 years",
+      "forever": "Forever"
+    },
+    "checking": "Checking the name list on this computer...",
+    "free": "{{name}} is free.",
+    "taken": "Someone already has this name.",
+    "yours": "This name already points at this address.",
+    "problem": {
+      "invalid-name": "Use 1 to 62 lowercase letters and digits.",
+      "not-unified": "Names can only point at a unified address.",
+      "wrong-chain": "This address is not on the wallet's network.",
+      "memo-too-long": "This name and address do not fit in one memo."
+    },
+    "no-price": "Price unknown: the ZEC price comes over Nym and has not arrived yet",
+    "price-note": "Includes {{margin}}% for price movement. The ZNS mint keeps any overpayment. If the name is taken or reserved, or the payment falls short, it refunds the payment less {{fee}} {{currency}}.",
+    "send-busy": "Send has a payment in progress. Send or clear it first.",
+    "no-treasury": "Names can't be claimed on this network.",
+    "review": "Review in Send",
+    "privacy": "Typing here sends nothing: the name is checked against the list already downloaded over Nym. Only the claim payment itself reveals the name, and only to the ZNS mint."
+  },
+  "znsfailure": {
+    "loading": "Loading names privately...",
+    "mixnet-not-ready": "Names need the Nym mixnet, which is still connecting.",
+    "mixnet-off": "Names are unavailable while the Nym mixnet is off.",
+    "network": "Could not load names right now. Try again in a moment.",
+    "not-found": "No one has this name yet. Check the spelling.",
+    "unsupported-chain": "Names are not available on this network.",
+    "invalid-name": "That is not a valid name."
+  }
 }

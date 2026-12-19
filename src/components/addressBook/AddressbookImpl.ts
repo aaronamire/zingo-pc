@@ -5,6 +5,7 @@ import {
   extractZnsName,
   isSameZnsAlias,
   isZnsAlias,
+  isZnsUnavailable,
   labelWithZnsAlias,
   resolveZnsAlias,
   znsAliasInLabel,
@@ -14,6 +15,17 @@ import { ipcRenderer, fs } from "../../electronBridge";
 
 /** How long one ZNS lookup may take during the startup migration. */
 const ZNS_MIGRATION_TIMEOUT_MS = 8000;
+
+/**
+ * How often, and how many times, the startup migration asks again while names
+ * are unavailable. Names load over the Nym mixnet, which is not ready when the
+ * app starts, so the first try almost always finds no list. Ten tries 30 s
+ * apart cover a slow mixnet start, then it waits for the next app start.
+ */
+const ZNS_MIGRATION_RETRY_MS = 30_000;
+const ZNS_MIGRATION_ATTEMPTS = 10;
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 /** A resolution keyed by network and bare name, so `.zcash` and `.zec` meet. */
 const znsKey = (chain: string | undefined, alias: string): string => `${chain ?? ""}:${extractZnsName(alias) ?? ""}`;
@@ -208,15 +220,7 @@ export default class AddressbookImpl {
     resolve: (alias: string, chain: ServerChainNameEnum) => Promise<ZnsResolveResult> = resolveZnsAlias,
     timeoutMs: number = ZNS_MIGRATION_TIMEOUT_MS,
   ): Promise<Map<string, string>> {
-    const pending = new Map<string, { alias: string; chain: ServerChainNameEnum }>();
-    for (const entry of entries) {
-      if (!entry.chain || (entry.swapChain ?? ZEC_SWAP_CHAIN) !== ZEC_SWAP_CHAIN || !isZnsAlias(entry.address)) {
-        continue;
-      }
-      const key = znsKey(entry.chain, entry.address);
-      if (!pending.has(key)) pending.set(key, { alias: entry.address, chain: entry.chain });
-    }
-
+    const pending = AddressbookImpl.storedZnsAliases(entries);
     const resolved = new Map<string, string>();
     await Promise.all(
       [...pending].map(async ([key, { alias, chain }]) => {
@@ -230,6 +234,58 @@ export default class AddressbookImpl {
       }),
     );
     return resolved;
+  }
+
+  /** The ZNS aliases still stored as contact addresses, one per network and name. */
+  static storedZnsAliases(
+    entries: AddressBookEntryClass[],
+  ): Map<string, { alias: string; chain: ServerChainNameEnum }> {
+    const pending = new Map<string, { alias: string; chain: ServerChainNameEnum }>();
+    for (const entry of entries) {
+      if (!entry.chain || (entry.swapChain ?? ZEC_SWAP_CHAIN) !== ZEC_SWAP_CHAIN || !isZnsAlias(entry.address)) {
+        continue;
+      }
+      const key = znsKey(entry.chain, entry.address);
+      if (!pending.has(key)) pending.set(key, { alias: entry.address, chain: entry.chain });
+    }
+    return pending;
+  }
+
+  /**
+   * `resolveStoredZnsAliases`, asked again while names are unavailable.
+   *
+   * - Calls `apply` with everything resolved so far, each time a try resolves
+   *   a name it had not before.
+   * - Stops once every name has a final answer (an address, or "not found"
+   *   from a loaded list), or after `attempts` tries.
+   * - A name that is unavailable (list loading, mixnet off or not ready,
+   *   network) or too slow is asked again `retryMs` later.
+   */
+  static async resolveStoredZnsAliasesWhenNamesLoad(
+    entries: AddressBookEntryClass[],
+    apply: (resolved: Map<string, string>) => void,
+    resolve: (alias: string, chain: ServerChainNameEnum) => Promise<ZnsResolveResult> = resolveZnsAlias,
+    timeoutMs: number = ZNS_MIGRATION_TIMEOUT_MS,
+    attempts: number = ZNS_MIGRATION_ATTEMPTS,
+    retryMs: number = ZNS_MIGRATION_RETRY_MS,
+    wait: (ms: number) => Promise<void> = sleep,
+  ): Promise<void> {
+    const wanted = AddressbookImpl.storedZnsAliases(entries).size;
+    const answered = new Set<string>();
+    const resolvedSoFar = new Map<string, string>();
+    const tracked = async (alias: string, chain: ServerChainNameEnum): Promise<ZnsResolveResult> => {
+      const result = await resolve(alias, chain);
+      if (result.ok || !isZnsUnavailable(result.reason)) answered.add(znsKey(chain, alias));
+      return result;
+    };
+    for (let attempt = 1; wanted > 0 && attempt <= attempts; attempt++) {
+      const resolved = await AddressbookImpl.resolveStoredZnsAliases(entries, tracked, timeoutMs);
+      const before = resolvedSoFar.size;
+      resolved.forEach((address, key) => resolvedSoFar.set(key, address));
+      if (resolvedSoFar.size > before) apply(new Map(resolvedSoFar));
+      if (answered.size >= wanted || attempt === attempts) return;
+      await wait(retryMs);
+    }
   }
 
   /**
