@@ -1,0 +1,40 @@
+# Builds a Linux x64 AppImage of this fork's feat/zns-over-mixnet branch, so a
+# Build Weekend judge can run "Private Names for Zingo" without building
+# zingolib and nym-proxy (about 45 minutes). Same build as upstream's
+# electron.yml Linux job, minus signing and publishing. Started by hand.
+# The SwapKit key is absent, so swaps are disabled in this build; nothing in
+# the Private Names feature uses them.
+name: Private Names AppImage
+
+on:
+  workflow_dispatch:
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - name: Setup cmake
+        uses: jwlawson/actions-setup-cmake@v2
+        with:
+          cmake-version: "latest"
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libsqlite3-dev pkg-config
+      - name: yarn setup
+        run: yarn setup
+      - name: Build the AppImage (native addon and nym-proxy from the pinned zingolib fork)
+        run: yarn dist:linux
+      - name: Checksums
+        run: cd dist && sha256sum *.AppImage | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zingo-pc-private-names-linux-x64
+          path: |
+            dist/*.AppImage
+            dist/SHA256SUMS
+          retention-days: 30
